@@ -1,15 +1,37 @@
 import { createHmac,timingSafeEqual } from 'node:crypto';
 export const pilotOn=env=>env.SOFIA_WHATSAPP_PILOT_ENABLED==='true'&&/^\d{10,15}$/.test(env.SOFIA_WHATSAPP_TEST_PHONE||'')&&env.WHATSAPP_PHONE_NUMBER_ID==='1530233966836868'&&env.WHATSAPP_BUSINESS_ACCOUNT_ID==='1725631979189967';
-export function pilotMessages(payload,env){
+// Diagnose the Brazilian legacy representation without authorizing it.
+export function pilotPhoneVariant(from, configured){
+ if(typeof from!=='string'||typeof configured!=='string')return false;
+ if(!/^\d{10,15}$/.test(from)||!/^\d{10,15}$/.test(configured))return false;
+ if(from===configured)return true;
+ const legacy=n=>/^55[1-9]{2}9[6-9]\d{7}$/.test(n)?n.slice(0,4)+n.slice(5):null;
+ return legacy(from)===configured||legacy(configured)===from;
+}
+export function pilotMessages(payload,env,diagnostic=()=>{}){
+ const enabled=env.SOFIA_WHATSAPP_PILOT_ENABLED==='true';
+ const phoneConfigured=/^\d{10,15}$/.test(env.SOFIA_WHATSAPP_TEST_PHONE||'');
+ const testIds=env.WHATSAPP_PHONE_NUMBER_ID==='1530233966836868'&&env.WHATSAPP_BUSINESS_ACCOUNT_ID==='1725631979189967';
+ diagnostic({stage:'pilot_config',pilot_enabled:enabled,phone_configured:phoneConfigured,test_ids_match:testIds});
  if(!pilotOn(env)||payload?.object!=='whatsapp_business_account')return [];
  const rows=[];
  for(const e of payload.entry||[]){if(String(e.id)!==env.WHATSAPP_BUSINESS_ACCOUNT_ID)continue;
  for(const c of e.changes||[]){const v=c.value;if(c.field!=='messages'||String(v?.metadata?.phone_number_id)!==env.WHATSAPP_PHONE_NUMBER_ID)continue;
- for(const m of v.messages||[]){if(m.from!==env.SOFIA_WHATSAPP_TEST_PHONE||m.type!=='text'||typeof m.id!=='string'||m.id.length>512)continue;
- const text=m.text?.body?.trim();const ts=Number(m.timestamp)*1000;if(!text||text.length>1000||!Number.isFinite(ts)||ts<Date.now()-600000||ts>Date.now()+60000)continue;
- // Only explicitly synthetic messages, not normal customer conversations.
- if(!/^TESTE SOFIA(?:\s|$)/i.test(text))continue;
- rows.push({message_id:m.id,phone:m.from,prompt:text.slice(0,1000)});
+ for(const m of v.messages||[]){
+ const phone_match=m.from===env.SOFIA_WHATSAPP_TEST_PHONE;
+ const phone_variant_match=!phone_match&&pilotPhoneVariant(m.from,env.SOFIA_WHATSAPP_TEST_PHONE);
+ const message_type_valid=m.type==='text';
+ const id_valid=typeof m.id==='string'&&m.id.length>0&&m.id.length<=512;
+ const text=typeof m.text?.body==='string'?m.text.body.trim():'';
+ const ts=Number(m.timestamp)*1000,now=Date.now();
+ const timestamp_valid=Number.isFinite(ts)&&ts>=now-600000&&ts<=now+60000;
+ const text_valid=text.length>0&&text.length<=1000;
+ const prefix_match=/^TESTE SOFIA(?:\s|$)/i.test(text);
+ const eligible=phone_match&&message_type_valid&&id_valid&&timestamp_valid&&text_valid&&prefix_match;
+ diagnostic({stage:'pilot_filter',phone_match,phone_variant_match,message_type_valid,id_valid,timestamp_valid,text_valid,prefix_match,eligible});
+ if(!eligible)continue;
+ // Exact allowlist only; no automatic authorization of alternate numbers.
+ rows.push({message_id:m.id,phone:env.SOFIA_WHATSAPP_TEST_PHONE,prompt:text.slice(0,1000)});
  }}}return rows;
 }
 export const safeEqual=(a,b)=>{const x=Buffer.from(a||''),y=Buffer.from(b||'');return x.length>0&&x.length===y.length&&timingSafeEqual(x,y)};

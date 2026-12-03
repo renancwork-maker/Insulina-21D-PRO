@@ -8,3 +8,17 @@ test('trigger sends no customer credentials and preserves conversation',async()=
 test('poll waits for successful chain and correlates reply',async()=>{const row={studio_id:'studio',job_id:'job',conversation_id:'conv',agent_prompt:'test'};assert.equal(await pollJob(env,row,async()=>response({updates:[]})),null);const r=await pollJob(env,row,async url=>url.includes('async_poll')?response({updates:[{type:'chain-success'}]}):response({results:[{data:{message:{role:'agent',content:'Olá!'}}},{data:{message:{role:'user',content:'test'}}}]}));assert.equal(r,'Olá!');});
 test('poll rejects old and unsafe response',async()=>{const row={studio_id:'studio',job_id:'job',conversation_id:'conv',agent_prompt:'test'};await assert.rejects(pollJob(env,row,async url=>url.includes('async_poll')?response({updates:[{type:'chain-success'}]}):response({results:[{data:{message:{role:'user',content:'test'}}},{data:{message:{role:'agent',content:'old'}}}]})));});
 test('send only to allowlisted recipient',async()=>{await assert.rejects(sendPilot(env,'5511888888888','oi',()=>assert.fail()));const id=await sendPilot(env,env.SOFIA_WHATSAPP_TEST_PHONE,'oi',async(url,opts)=>{assert.equal(JSON.parse(opts.body).to,env.SOFIA_WHATSAPP_TEST_PHONE);return response({messages:[{id:'wamid.out'}]})});assert.equal(id,'wamid.out')});
+test('Brazilian legacy ninth digit match remains restricted',()=>{
+ const config={...env,SOFIA_WHATSAPP_TEST_PHONE:'5535991234567'};
+ const logs=[];const rows=pilotMessages(payload('553591234567'),config,x=>logs.push(x));
+ assert.equal(rows.length,0);assert.equal(logs[1].phone_variant_match,true);assert.equal(logs[1].phone_match,false);
+ assert.equal(pilotMessages(payload('553591234568'),config).length,0);
+ assert.equal(pilotMessages(payload('551191234567'),config).length,0);
+});
+test('diagnostics show filter decisions without personal data',()=>{
+ const logs=[];const p=payload('5511888888888','TESTE SOFIA private');
+ p.entry[0].changes[0].value.messages[0].timestamp='1';
+ assert.equal(pilotMessages(p,env,x=>logs.push(x)).length,0);
+ assert.equal(logs[1].phone_match,false);assert.equal(logs[1].timestamp_valid,false);
+ assert.equal(logs[1].prefix_match,true);assert(!JSON.stringify(logs).includes('private'));assert(!JSON.stringify(logs).includes('5511'));
+});

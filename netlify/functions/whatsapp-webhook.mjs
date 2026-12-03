@@ -32,7 +32,9 @@ export function makeHandler(env=process.env,store=async (rows,pilotRows)=>{const
   let payload;try{payload=JSON.parse(raw.toString('utf8'));}catch{return reply('invalid json',400);}
   const rows=extractEvents(payload,env.WHATSAPP_PHONE_NUMBER_ID,env.WHATSAPP_BUSINESS_ACCOUNT_ID);
   // Fase de diagnóstico: não armazena conteúdo, telefone ou dados de saúde e não dispara a IA.
-  if(rows.length)await store(rows,pilotMessages(payload,env));
+  const diagnostic=data=>console.info('[whatsapp-webhook]',JSON.stringify(data));
+  diagnostic({stage:'event_filter',accepted_events:rows.length});
+  if(rows.length){const pilotRows=pilotMessages(payload,env,diagnostic);await store(rows,pilotRows);diagnostic({stage:'storage_complete',events_submitted:rows.length,queue_submitted:pilotRows.length});}
   return reply('EVENT_RECEIVED');
  }catch{console.error('[whatsapp-webhook] processing_failed');return reply('temporarily unavailable',503);}};
 }
