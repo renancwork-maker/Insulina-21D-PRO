@@ -1,0 +1,15 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHmac} from 'node:crypto';
+import {makeHandler} from '../netlify/functions/whatsapp-webhook.mjs';
+const env={WHATSAPP_VERIFY_TOKEN:'fake-test-token',META_APP_SECRET:'fake-secret',WHATSAPP_PHONE_NUMBER_ID:'111',WHATSAPP_BUSINESS_ACCOUNT_ID:'222',SUPABASE_URL:'https://example.invalid',SUPABASE_SERVICE_ROLE_KEY:'fake'};
+const url='https://example.invalid/.netlify/functions/whatsapp-webhook';
+const event={object:'whatsapp_business_account',entry:[{id:'222',changes:[{field:'messages',value:{metadata:{phone_number_id:'111'},messages:[{id:'wamid.test',from:'5511999999999',type:'text',text:{body:'private'}}],statuses:[{id:'wamid.out',status:'delivered'}]}}]}]};
+const signed=(payload=event,secret=env.META_APP_SECRET)=>{const body=JSON.stringify(payload);return new Request(url,{method:'POST',body,headers:{'x-hub-signature-256':'sha256='+createHmac('sha256',secret).update(body).digest('hex')}})};
+test('Meta challenge is echoed as plain text',async()=>{const r=await makeHandler(env)(new Request(url+'?hub.mode=subscribe&hub.verify_token=fake-test-token&hub.challenge=123456'));assert.equal(r.status,200);assert.equal(await r.text(),'123456');assert.match(r.headers.get('content-type'),/^text\/plain/)});
+test('wrong token denied',async()=>assert.equal((await makeHandler(env)(new Request(url+'?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=123'))).status,403));
+test('invalid signature rejected before storage',async()=>{const r=await makeHandler(env,()=>assert.fail('unexpected write'))(signed(event,'bad'));assert.equal(r.status,403)});
+test('signed event stores metadata only, including delivery status',async()=>{let rows;const r=await makeHandler(env,async x=>{rows=x})(signed());assert.equal(r.status,200);assert.deepEqual(rows,[{message_id:'wamid.test',kind:'inbound',message_type:'text'},{message_id:'wamid.out',kind:'delivered',message_type:'status'}]);});
+test('different number ignored',async()=>{const other=structuredClone(event);other.entry[0].changes[0].value.metadata.phone_number_id='wrong';assert.equal((await makeHandler(env,()=>assert.fail('unexpected write'))(signed(other))).status,200)});
+test('storage failure returns retryable error',async()=>assert.equal((await makeHandler(env,async()=>{throw Error('db')})(signed())).status,503));
+test('missing verification configuration returns 503',async()=>assert.equal((await makeHandler({})(new Request(url))).status,503));

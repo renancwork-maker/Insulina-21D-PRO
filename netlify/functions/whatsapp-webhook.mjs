@@ -1,0 +1,39 @@
+import {pilotMessages} from './lib/whatsapp-pilot.mjs';
+import { createHmac, timingSafeEqual } from 'node:crypto';
+const reply=(text,status=200)=>new Response(text,{status,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}});
+const equal=(a,b)=>{const x=Buffer.from(a||''),y=Buffer.from(b||'');return x.length>0&&x.length===y.length&&timingSafeEqual(x,y)};
+export function verifySignature(raw,signature,secret){return !!secret&&equal(signature,'sha256='+createHmac('sha256',secret).update(raw).digest('hex'));}
+export function extractEvents(payload,phoneId,accountId){
+ const out=[];if(payload?.object!=='whatsapp_business_account')return out;
+ for(const entry of payload.entry||[]){if(String(entry.id)!==accountId)continue;
+  for(const change of entry.changes||[]){const v=change.value;if(change.field!=='messages'||String(v?.metadata?.phone_number_id)!==phoneId)continue;
+   for(const m of v.messages||[]){if(typeof m.id!=='string'||m.id.length>512||!/^\d{7,15}$/.test(String(m.from||'')))continue;
+    out.push({message_id:m.id,kind:'inbound',message_type:String(m.type||'unknown').slice(0,40)});
+   }
+   for(const s of v.statuses||[]){if(typeof s.id!=='string'||s.id.length>512||!['sent','delivered','read','failed'].includes(s.status))continue;
+    out.push({message_id:s.id,kind:s.status,message_type:'status'});
+   }
+  }
+ }return out;
+}
+export function makeHandler(env=process.env,store=async (rows,pilotRows)=>{const {createClient}=await import('@supabase/supabase-js');const admin=createClient(env.SUPABASE_URL,env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});const {error}=await admin.from('sofia_whatsapp_webhook_events').upsert(rows,{onConflict:'message_id,kind',ignoreDuplicates:true});if(error)throw error;if(pilotRows.length){const p=await admin.from('sofia_whatsapp_pilot_queue').upsert(pilotRows,{onConflict:'message_id',ignoreDuplicates:true});if(p.error)throw p.error;}}){
+ return async req=>{try{
+  if(req.method==='GET'){
+   const q=new URL(req.url).searchParams;const token=env.WHATSAPP_VERIFY_TOKEN;
+   if(!token)return reply('not configured',503);
+   const challenge=q.get('hub.challenge');
+   if(q.get('hub.mode')!=='subscribe'||!equal(q.get('hub.verify_token'),token)||!challenge||challenge.length>256)return reply('forbidden',403);
+   return reply(challenge);
+  }
+  if(req.method!=='POST')return reply('method not allowed',405);
+  if(!env.META_APP_SECRET||!env.WHATSAPP_PHONE_NUMBER_ID||!env.WHATSAPP_BUSINESS_ACCOUNT_ID||!env.SUPABASE_URL||!env.SUPABASE_SERVICE_ROLE_KEY)return reply('not configured',503);
+  const raw=Buffer.from(await req.arrayBuffer());if(raw.length>1024*1024)return reply('too large',413);
+  if(!verifySignature(raw,req.headers.get('x-hub-signature-256'),env.META_APP_SECRET))return reply('forbidden',403);
+  let payload;try{payload=JSON.parse(raw.toString('utf8'));}catch{return reply('invalid json',400);}
+  const rows=extractEvents(payload,env.WHATSAPP_PHONE_NUMBER_ID,env.WHATSAPP_BUSINESS_ACCOUNT_ID);
+  // Fase de diagnóstico: não armazena conteúdo, telefone ou dados de saúde e não dispara a IA.
+  if(rows.length)await store(rows,pilotMessages(payload,env));
+  return reply('EVENT_RECEIVED');
+ }catch{console.error('[whatsapp-webhook] processing_failed');return reply('temporarily unavailable',503);}};
+}
+export default makeHandler();
