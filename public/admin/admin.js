@@ -70,7 +70,13 @@ async function login(event){event.preventDefault();clearAlert();let button=el('l
   el('password').value='';el('login-view').hidden=true;el('dashboard').hidden=false;el('account').hidden=false;el('admin-email').textContent=el('email').value.trim();await load();
  }catch(e){S.token=null;sessionStorage.removeItem('clube-admin-token');alertUser(e.message);}finally{button.disabled=false;}}
 async function loadVipFunnel(){try{const {statistics}=await api("?view=vip_funnel");for(const k of ["offer_view","offer_click","presentation_open","video_click","checkout_click","paid_after_click"])el("vip-"+k).textContent=Number(statistics?.[k])||0;el("vip-funnel-note").textContent="Compras aprovadas no mesmo cadastro em até 7 dias após clicar; não prova origem exclusiva. Não mede carregamento do checkout externo.";}catch{el("vip-funnel-note").textContent="Para ativar as métricas, execute supabase/10_FUNIL_VIP.sql no SQL Editor.";}}
-async function load(){clearAlert();loadVipFunnel();loadDemographics();loadAppActivity();const tb=el('customer-rows');tb.replaceChildren(node('tr',''));
+async function loadSofia(){
+ try{const d=await api('?view=sofia');for(const k of ['scored','hot','open','events'])el('sofia-'+k).textContent=d.statistics[k];
+ const q=el('sofia-queue');q.replaceChildren();for(const t of d.queue||[]){const row=node('div','','buyer-panel');row.append(node('strong',t.category+' · '+(t.profile?.email||'Cadastro não confirmado')),node('p','WhatsApp: '+t.phone_digits+' · '+safeDate(t.created_at)+' · Aviso: '+(t.notified_at?'enviado':'pendente')));const b=node('button','Marcar resolvido','outline');b.onclick=async()=>{if(!confirm('Marcar chamado como resolvido?'))return;try{await api('',{method:'POST',body:JSON.stringify({action:'sofia_resolve',ticketId:t.id})});await loadSofia()}catch(e){alertUser(e.message)}};row.append(b);q.append(row);}if(!q.children.length)q.append(node('p','Nenhum chamado aberto.'));
+ const scores=el('sofia-scores');scores.replaceChildren();for(const x of d.scores||[]){scores.append(node('p',(x.profile?.email||'Conta removida')+' · '+planName(x.profile?.plan)+' · '+x.score+'/100'+(x.opt_out?' · Não ofertar':'')));}if(!scores.children.length)scores.append(node('p','Nenhum evento comercial registrado.'));
+ el('sofia-note').textContent='Pontuação histórica; confirme plano e pendências antes de ofertar. A fila não pausa o WhatsApp sem integração do canal.';
+ }catch(e){el('sofia-note').textContent='Sofia indisponível. Confira a migração 13_SOFIA_VIP.sql.';}}
+async function load(){clearAlert();loadSofia();loadVipFunnel();loadDemographics();loadAppActivity();const tb=el('customer-rows');tb.replaceChildren(node('tr',''));
  try{const data=await api(`?page=${S.page}&search=${encodeURIComponent(S.search)}`);S.total=data.total;el('total').textContent=data.total;el('visible').textContent=data.users.length;el('current-page').textContent=S.page;el('page-label').textContent=`Página ${S.page} de ${Math.max(1,Math.ceil(S.total/50))}`;el('prev').disabled=S.page<=1;el('next').disabled=S.page*50>=S.total;
  tb.replaceChildren();if(!data.users.length){const tr=node('tr');const col=td('Nenhum cliente encontrado.');col.colSpan=7;tr.append(col);tb.append(tr);}else for(const u of data.users){const tr=node('tr');const first=node('td');first.append(node('strong',u.name||'Sem nome'),node('small',u.email));tr.append(first);
  const p=node('td');p.append(node('span',planName(u.plan),'pill '+(u.plan||'')));tr.append(p);
@@ -119,7 +125,7 @@ window.addEventListener('DOMContentLoaded',async()=>{
  el('manual-customer-form').onsubmit=addManualCustomer;
  el('app-activity-reload').onclick=loadAppActivity;
  setInterval(()=>{if(S.token&&!el('dashboard').hidden&&document.visibilityState==='visible')loadAppActivity()},30000);
- el('analytics-reload').onclick=loadDemographics;el('vip-funnel-reload').onclick=loadVipFunnel;
+ el('sofia-reload').onclick=loadSofia;el('analytics-reload').onclick=loadDemographics;el('vip-funnel-reload').onclick=loadVipFunnel;
  el('login-form').onsubmit=login;el('logout').onclick=()=>logout();el('reload').onclick=()=>load();el('close-detail').onclick=()=>{el('detail').hidden=true;S.selected=null;};
  el('search-form').onsubmit=e=>{e.preventDefault();S.page=1;S.search=el('search').value.trim();load();};el('prev').onclick=()=>{if(S.page>1){S.page--;load();}};el('next').onclick=()=>{if(S.page*50<S.total){S.page++;load();}};
  el('enable-vip').onclick=()=>premium(true);el('disable-vip').onclick=()=>premium(false);el('auto-vip').onclick=()=>premium(null);el('reset-password').onclick=reset;

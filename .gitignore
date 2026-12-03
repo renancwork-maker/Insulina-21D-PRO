@@ -2,3 +2,6 @@ node_modules/
 .netlify/
 .env
 .env.*
+
+# PDFs privados: upload manual ao Supabase Storage, nunca publicar no site
+vip-pdfs/

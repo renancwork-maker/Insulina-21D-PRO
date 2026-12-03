@@ -1,0 +1,10 @@
+import {context,lookup,stateFor,json,fail} from './lib/sofia.mjs';
+import {sendResendEmail} from './access-email.mjs';
+export default async function handler(req){try{const c=await context(req);if(c.response)return c.response;const {admin,body,sender}=c;const category=body.categoria||body.category;if(!['technical','payment','refund','vip_human','other'].includes(category))return json({status:'invalid_category'},400);const match=await lookup(admin,sender,body.email);if(category==='vip_human'&&(!match.profile||(await stateFor(admin,match.profile,sender)).plano!=='premium'))return json({status:'vip_not_verified'});
+ const payload={user_id:match.profile?.id||null,phone_digits:sender.phone,conversation_id:sender.conversation_id,category};
+ const {error}=await admin.from('sofia_support_queue').upsert(payload,{onConflict:'phone_digits,conversation_id,category',ignoreDuplicates:true});if(error)throw error;
+ const {data:ticket,error:qe}=await admin.from('sofia_support_queue').select('id,status,notified_at').eq('phone_digits',sender.phone).eq('conversation_id',sender.conversation_id).eq('category',category).single();if(qe)throw qe;
+ let notified=!!ticket.notified_at;
+ if(!notified&&ticket.status==='open'){try{const recipients=(process.env.ADMIN_EMAILS||'').split(',').map(x=>x.trim()).filter(x=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x));if(recipients.length){for(const to of recipients){await sendResendEmail({to,emailMessage:{subject:'DigitalCo — solicitação Sofia',text:'Novo chamado '+ticket.id+' ('+category+'). Consulte o painel administrativo para acompanhar.',html:'<p>Novo chamado da Sofia. Acesse o painel administrativo da DigitalCo.</p>'},idempotencyKey:'sofia-'+ticket.id+'-'+Buffer.from(to).toString('base64url')});}const r=await admin.from('sofia_support_queue').update({notified_at:new Date().toISOString()}).eq('id',ticket.id);notified=!r.error;}}catch{/* fila persiste mesmo se e-mail falhar */}}
+ return json({status:ticket.status==='open'?'queued':'already_resolved',ticket_id:ticket.id,team_notified:notified,automation_pause_required:ticket.status==='open'});
+ }catch(e){return fail(e)}}

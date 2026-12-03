@@ -1,0 +1,2 @@
+import {context,lookup,stateFor,json,fail} from './lib/sofia.mjs';
+export default async function handler(req){try{const c=await context(req);if(c.response)return c.response;const {admin,body,sender}=c;const match=await lookup(admin,sender,body.email);if(!match.profile)return json({status:match.status,cliente:null});return json({status:'ok',cliente:await stateFor(admin,match.profile,sender)});}catch(e){return fail(e)}}

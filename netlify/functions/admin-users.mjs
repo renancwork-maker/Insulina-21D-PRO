@@ -36,6 +36,20 @@ export default async function handler(request) {
 
     if (request.method === 'GET') {
       const url = new URL(request.url);
+      if (url.searchParams.get('view') === 'sofia') {
+        const [scored,hot,requests,queue,events]=await Promise.all([
+         supabase.from('sofia_customer_state').select('user_id',{count:'exact',head:true}),
+         supabase.from('sofia_customer_state').select('user_id',{count:'exact',head:true}).gte('score',70).eq('opt_out',false),
+         supabase.from('sofia_support_queue').select('id',{count:'exact',head:true}).eq('status','open'),
+         supabase.from('sofia_support_queue').select('id,user_id,phone_digits,category,created_at,notified_at').eq('status','open').order('created_at',{ascending:false}).limit(50),
+         supabase.from('sofia_events').select('id',{count:'exact',head:true})]);
+        for(const r of [scored,hot,requests,queue,events])if(r.error)throw r.error;
+        const {data:scores,error:se}=await supabase.from('sofia_customer_state').select('user_id,score,opt_out,updated_at').order('score',{ascending:false}).limit(50);if(se)throw se;
+        const ids=[...new Set([...(scores||[]).map(x=>x.user_id),...(queue.data||[]).map(x=>x.user_id).filter(Boolean)])];
+        let profiles=[];if(ids.length){const r=await supabase.from('profiles').select('id,email,plan,active').in('id',ids);if(r.error)throw r.error;profiles=r.data||[];}
+        const byId=new Map(profiles.map(x=>[x.id,x]));
+        return answer({statistics:{scored:scored.count||0,hot:hot.count||0,open:requests.count||0,events:events.count||0},scores:(scores||[]).map(x=>({...x,profile:byId.get(x.user_id)||null})),queue:(queue.data||[]).map(x=>({...x,profile:byId.get(x.user_id)||null}))});
+      }
       if (url.searchParams.get('view') === 'vip_funnel') {const {data,error}=await supabase.rpc('clube_vip_statistics');if(error)return answer({error:'vip_analytics_unavailable'},503);return answer({statistics:data});}
       if (url.searchParams.get('view') === 'app_activity') {
         const admins = [...allowed];
@@ -81,6 +95,10 @@ export default async function handler(request) {
       return answer({users:(data||[]).map(u=>({...u,appActivity:activityByUser.get(u.id)||null})),total:count||0,page,pageSize:50});
     }
     const body = await request.json().catch(()=>null);
+    if(body?.action==='sofia_resolve'){
+      if(!validUUID(body.ticketId))return answer({error:'invalid_ticket'},400);
+      const {error}=await supabase.from('sofia_support_queue').update({status:'resolved',resolved_at:new Date().toISOString()}).eq('id',body.ticketId).eq('status','open');if(error)throw error;return answer({ok:true});
+    }
     // Cadastro manual exclusivo de administrador autenticado. Nunca expor service_role no navegador.
     if (body?.action === 'create_manual') {
       const email=normalize(body.email);
@@ -150,7 +168,8 @@ export default async function handler(request) {
     if(body.action==='send_access_instructions'){
       const {data:p,error:pe}=await supabase.from('profiles').select('email,name').eq('id',body.userId).single();
       if(pe||!p?.email)return answer({error:'user_not_found'},404);
-      await sendResendEmail({to:p.email,emailMessage:buildAccessInstructionsEmail({email:p.email,name:p.name||'',appUrl:getAppUrl(),reason:'manual'}),idempotencyKey:`admin-instrucoes-${body.userId}-${randomUUID()}`});
+      const {data:vip,error:ve}=await supabase.from('wiapy_transactions').select('payment_id').eq('user_id',body.userId).eq('tier','premium').eq('status','paid').gt('amount_cents',0).limit(1);if(ve)throw ve;
+      await sendResendEmail({to:p.email,emailMessage:buildAccessInstructionsEmail({email:p.email,name:p.name||'',appUrl:getAppUrl(),reason:'manual',tier:vip?.length?'premium':'basic'}),idempotencyKey:`admin-instrucoes-${body.userId}-${randomUUID()}`});
       await supabase.from('admin_audit_log').insert({admin_user_id:auth.user.id,target_user_id:body.userId,event:'access_instructions_sent'});
       return answer({ok:true});
     }
