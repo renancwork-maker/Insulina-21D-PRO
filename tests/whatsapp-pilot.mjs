@@ -22,3 +22,20 @@ test('diagnostics show filter decisions without personal data',()=>{
  assert.equal(logs[1].phone_match,false);assert.equal(logs[1].timestamp_valid,false);
  assert.equal(logs[1].prefix_match,true);assert(!JSON.stringify(logs).includes('private'));assert(!JSON.stringify(logs).includes('5511'));
 });
+test('upstream HTTP errors expose status but never response body',async()=>{
+ const {pilotErrorDetails}=await import('../netlify/functions/lib/whatsapp-pilot.mjs');const logs=[];
+ await assert.rejects(startJob(env,{prompt:'TESTE SOFIA secret'},null,async()=>new Response('private-token',{status:401}),x=>logs.push(x)),e=>{assert.deepEqual(pilotErrorDetails(e),{error_code:'upstream_http',http_status:401});return true;});
+ assert.deepEqual(logs,[{stage:'upstream_response',operation:'relevance_trigger',http_status:401}]);
+});
+test('response shape diagnostic does not expose IDs or payload',async()=>{
+ const logs=[];await assert.rejects(startJob(env,{prompt:'TESTE SOFIA private'},null,async()=>response({job_info:{studio_id:'secret-id',job_id:'job',conversation_id:null},private:'secret'}),x=>logs.push(x)),/unknown_job_response/);
+ assert.equal(logs[1].conversation_id_valid,false);assert(!JSON.stringify(logs).includes('secret'));
+});
+test('network and invalid JSON failures have safe fixed codes',async()=>{
+ const {pilotErrorDetails,relevanceConfig}=await import('../netlify/functions/lib/whatsapp-pilot.mjs');
+ await assert.rejects(startJob(env,{prompt:'test'},null,async()=>{throw new Error('secret-token');}),/upstream_network/);
+ await assert.rejects(startJob(env,{prompt:'test'},null,async()=>new Response('invalid secret')),/upstream_invalid_json/);
+ assert.deepEqual(pilotErrorDetails(new Error('secret-token')),{error_code:'unexpected_error'});
+ assert.deepEqual(pilotErrorDetails({code:'42501',message:'private'}),{error_code:'database_error',database_code:'42501'});
+ assert.throws(()=>relevanceConfig({...env,RELEVANCE_API_URL:'bad'}),/invalid_relevance_url/);
+});

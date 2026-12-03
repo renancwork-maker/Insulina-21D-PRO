@@ -36,18 +36,34 @@ export function pilotMessages(payload,env,diagnostic=()=>{}){
 }
 export const safeEqual=(a,b)=>{const x=Buffer.from(a||''),y=Buffer.from(b||'');return x.length>0&&x.length===y.length&&timingSafeEqual(x,y)};
 export function relevanceConfig(env){
- const u=new URL(env.RELEVANCE_API_URL||'');if(u.protocol!=='https:'||u.hostname!=='api-bcbe5a.stack.tryrelevance.com'||u.pathname!=='/latest/agents/trigger'||u.username||u.password||u.search||u.hash)throw Error('invalid_relevance_url');
+ let u;try{u=new URL(env.RELEVANCE_API_URL||'');}catch{throw Error('invalid_relevance_url');}if(u.protocol!=='https:'||u.hostname!=='api-bcbe5a.stack.tryrelevance.com'||u.pathname!=='/latest/agents/trigger'||u.username||u.password||u.search||u.hash)throw Error('invalid_relevance_url');
  if(!env.RELEVANCE_API_KEY||!env.RELEVANCE_AGENT_ID)throw Error('missing_relevance_config');
  return {base:u.origin+'/latest',trigger:u.href,headers:{Authorization:env.RELEVANCE_API_KEY,'Content-Type':'application/json'}};
 }
 const idOk=x=>typeof x==='string'&&/^[\w-]{1,160}$/.test(x);
-async function api(fetcher,url,options){const r=await fetcher(url,{...options,redirect:'error',signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('upstream_'+r.status);return r.json();}
-export async function startJob(env,row,conversation,fetcher=fetch){const c=relevanceConfig(env);const content='[TESTE INTERNO DIGITALCO. Responda como Sofia, sem usar ferramentas, sem ofertas, links ou dados de clientes. Responda em português em até 3 frases. Não afirme ser humana.]\n'+row.prompt;
+// Fixed allowlist: never expose raw error messages, bodies, URLs, tokens or IDs.
+const knownErrors=new Set(['invalid_relevance_url','missing_relevance_config','invalid_conversation','unknown_job_response','invalid_job','unknown_poll_response','agent_failed','reply_not_correlated','unsafe_or_unknown_reply','pilot_not_configured','unknown_send_response','claim_lost','upstream_network','upstream_timeout','upstream_invalid_json']);
+export function pilotErrorDetails(e){
+ const message=typeof e?.message==='string'?e.message:'';
+ const http=/^upstream_([1-5][0-9]{2})$/.exec(message);
+ if(http)return {error_code:'upstream_http',http_status:Number(http[1])};
+ if(knownErrors.has(message))return {error_code:message};
+ const code=typeof e?.code==='string'?e.code:'';
+ if(/^(?:[0-9]{2}[0-9A-Z]{3}|PGRST[0-9]{3})$/.test(code))return {error_code:'database_error',database_code:code};
+ return {error_code:'unexpected_error'};
+}
+async function api(fetcher,url,options,operation,diagnostic){
+ let r;try{r=await fetcher(url,{...options,redirect:'error',signal:AbortSignal.timeout(10000)});}catch(e){throw Error(e?.name==='TimeoutError'||e?.name==='AbortError'?'upstream_timeout':'upstream_network');}
+ diagnostic({stage:'upstream_response',operation,http_status:r.status});
+ if(!r.ok)throw Error('upstream_'+r.status);
+ try{return await r.json();}catch{throw Error('upstream_invalid_json');}
+}
+export async function startJob(env,row,conversation,fetcher=fetch,diagnostic=()=>{}){const c=relevanceConfig(env);const content='[TESTE INTERNO DIGITALCO. Responda como Sofia, sem usar ferramentas, sem ofertas, links ou dados de clientes. Responda em português em até 3 frases. Não afirme ser humana.]\n'+row.prompt;
  const body={agent_id:env.RELEVANCE_AGENT_ID,message:{role:'user',content}};if(conversation){if(!idOk(conversation))throw Error('invalid_conversation');body.conversation_id=conversation;}
- const result=await api(fetcher,c.trigger,{method:'POST',headers:c.headers,body:JSON.stringify(body)});const job=result.job_info;if(!job||![job.studio_id,job.job_id,job.conversation_id].every(idOk)||conversation&&job.conversation_id!==conversation)throw Error('unknown_job_response');return {studio_id:job.studio_id,job_id:job.job_id,conversation_id:job.conversation_id,agent_prompt:content};}
-export async function pollJob(env,row,fetcher=fetch){const c=relevanceConfig(env);if(![row.studio_id,row.job_id,row.conversation_id].every(idOk))throw Error('invalid_job');
- const p=await api(fetcher,c.base+'/studios/'+row.studio_id+'/async_poll/'+row.job_id,{headers:c.headers});if(!Array.isArray(p.updates))throw Error('unknown_poll_response');
+ const result=await api(fetcher,c.trigger,{method:'POST',headers:c.headers,body:JSON.stringify(body)},'relevance_trigger',diagnostic);const job=result?.job_info;diagnostic({stage:'trigger_response_shape',job_info_present:!!job,studio_id_valid:idOk(job?.studio_id),job_id_valid:idOk(job?.job_id),conversation_id_valid:idOk(job?.conversation_id)});if(!job||![job.studio_id,job.job_id,job.conversation_id].every(idOk)||conversation&&job.conversation_id!==conversation)throw Error('unknown_job_response');return {studio_id:job.studio_id,job_id:job.job_id,conversation_id:job.conversation_id,agent_prompt:content};}
+export async function pollJob(env,row,fetcher=fetch,diagnostic=()=>{}){const c=relevanceConfig(env);if(![row.studio_id,row.job_id,row.conversation_id].every(idOk))throw Error('invalid_job');
+ const p=await api(fetcher,c.base+'/studios/'+row.studio_id+'/async_poll/'+row.job_id,{headers:c.headers},'relevance_poll',diagnostic);if(!Array.isArray(p?.updates))throw Error('unknown_poll_response');
  if(p.updates.some(x=>['chain-error','chain-failure','chain-failed'].includes(x.type)))throw Error('agent_failed');if(!p.updates.some(x=>x.type==='chain-success'))return null;
- const data=await api(fetcher,c.base+'/knowledge/list',{method:'POST',headers:c.headers,body:JSON.stringify({knowledge_set:row.conversation_id,page_size:20,sort:[{insert_date_:'desc'}]})});
+ const data=await api(fetcher,c.base+'/knowledge/list',{method:'POST',headers:c.headers,body:JSON.stringify({knowledge_set:row.conversation_id,page_size:20,sort:[{insert_date_:'desc'}]})},'relevance_history',diagnostic);
  const messages=(data.results||[]).map(x=>x.data?.message).filter(Boolean);const index=messages.findIndex(x=>x.role==='user'&&x.content===row.agent_prompt);if(index<1)throw Error('reply_not_correlated');const text=messages.slice(0,index).find(x=>x.role==='agent'&&typeof x.content==='string'&&x.content.trim())?.content?.trim();if(!text||text.length>1000||/https?:|www\.|\b\d{7,}\b|@/i.test(text))throw Error('unsafe_or_unknown_reply');return text;}
-export async function sendPilot(env,phone,text,fetcher=fetch){if(!pilotOn(env)||phone!==env.SOFIA_WHATSAPP_TEST_PHONE||!/^v\d+\.\d+$/.test(env.WHATSAPP_GRAPH_API_VERSION||'')||!env.WHATSAPP_ACCESS_TOKEN)throw Error('pilot_not_configured');const r=await api(fetcher,'https://graph.facebook.com/'+env.WHATSAPP_GRAPH_API_VERSION+'/'+env.WHATSAPP_PHONE_NUMBER_ID+'/messages',{method:'POST',headers:{Authorization:'Bearer '+env.WHATSAPP_ACCESS_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to:phone,type:'text',text:{body:'[Teste Sofia] '+text,preview_url:false}})});if(!r.messages?.[0]?.id)throw Error('unknown_send_response');return r.messages[0].id;}
+export async function sendPilot(env,phone,text,fetcher=fetch,diagnostic=()=>{}){if(!pilotOn(env)||phone!==env.SOFIA_WHATSAPP_TEST_PHONE||!/^v\d+\.\d+$/.test(env.WHATSAPP_GRAPH_API_VERSION||'')||!env.WHATSAPP_ACCESS_TOKEN)throw Error('pilot_not_configured');const r=await api(fetcher,'https://graph.facebook.com/'+env.WHATSAPP_GRAPH_API_VERSION+'/'+env.WHATSAPP_PHONE_NUMBER_ID+'/messages',{method:'POST',headers:{Authorization:'Bearer '+env.WHATSAPP_ACCESS_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to:phone,type:'text',text:{body:'[Teste Sofia] '+text,preview_url:false}})},'whatsapp_send',diagnostic);if(!r?.messages?.[0]?.id)throw Error('unknown_send_response');return r.messages[0].id;}
