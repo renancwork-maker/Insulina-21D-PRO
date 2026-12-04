@@ -74,8 +74,19 @@ export async function startJob(env,row,conversation,fetcher=fetch,diagnostic=()=
  return {studio_id:job.studio_id,job_id:job.job_id,conversation_id:resolved,agent_prompt:content};}
 
 export async function pollJob(env,row,fetcher=fetch,diagnostic=()=>{}){const c=relevanceConfig(env);if(![row.studio_id,row.job_id,row.conversation_id].every(idOk))throw Error('invalid_job');
- const p=await api(fetcher,c.base+'/studios/'+row.studio_id+'/async_poll/'+row.job_id,{headers:c.headers},'relevance_poll',diagnostic);if(!Array.isArray(p?.updates))throw Error('unknown_poll_response');
- if(p.updates.some(x=>['chain-error','chain-failure','chain-failed'].includes(x.type)))throw Error('agent_failed');if(!p.updates.some(x=>x.type==='chain-success'))return null;
- const data=await api(fetcher,c.base+'/knowledge/list',{method:'POST',headers:c.headers,body:JSON.stringify({knowledge_set:row.conversation_id,page_size:20,sort:[{insert_date_:'desc'}]})},'relevance_history',diagnostic);
- const messages=(data.results||[]).map(x=>x.data?.message).filter(Boolean);const index=messages.findIndex(x=>x.role==='user'&&x.content===row.agent_prompt);if(index<1)throw Error('reply_not_correlated');const text=messages.slice(0,index).find(x=>x.role==='agent'&&typeof x.content==='string'&&x.content.trim())?.content?.trim();if(!text||text.length>1000||/https?:|www\.|\b\d{7,}\b|@/i.test(text))throw Error('unsafe_or_unknown_reply');return text;}
+ const p=await api(fetcher,c.base+'/studios/'+row.studio_id+'/async_poll/'+row.job_id,{headers:c.headers},'relevance_poll',diagnostic);
+ if(!Array.isArray(p?.updates))throw Error('unknown_poll_response');
+ if(p.updates.some(x=>['chain-error','chain-failure','chain-failed'].includes(x?.type)))throw Error('agent_failed');
+ const successes=p.updates.filter(x=>x?.type==='chain-success');
+ const result=successes.length===1?successes[0].output:null;
+ const answer=result?.output?.answer;
+ diagnostic({stage:'poll_response_shape',complete:p.type==='complete',success_count:successes.length,result_complete:result?.status==='complete',answer_present:typeof answer==='string'&&!!answer.trim(),errors_present:Array.isArray(result?.errors)&&result.errors.length>0});
+ if(p.type!=='complete'){if(successes.length===0)return null;throw Error('unknown_poll_response');}
+ if(successes.length!==1||result?.status!=='complete'||!Array.isArray(result?.errors))throw Error('unknown_poll_response');
+ if(result.errors.length)throw Error('agent_failed');
+ // The authenticated poll URL is scoped to the saved job; do not search unrelated conversation history or expose debug traces.
+ const text=typeof answer==='string'?answer.trim():'';
+ if(!text||text.length>1000||/https?:|www\.|\b\d{7,}\b|@/i.test(text))throw Error('unsafe_or_unknown_reply');
+ return text;}
+
 export async function sendPilot(env,phone,text,fetcher=fetch,diagnostic=()=>{}){if(!pilotOn(env)||phone!==env.SOFIA_WHATSAPP_TEST_PHONE||!/^v\d+\.\d+$/.test(env.WHATSAPP_GRAPH_API_VERSION||'')||!env.WHATSAPP_ACCESS_TOKEN)throw Error('pilot_not_configured');const r=await api(fetcher,'https://graph.facebook.com/'+env.WHATSAPP_GRAPH_API_VERSION+'/'+env.WHATSAPP_PHONE_NUMBER_ID+'/messages',{method:'POST',headers:{Authorization:'Bearer '+env.WHATSAPP_ACCESS_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to:phone,type:'text',text:{body:'[Teste Sofia] '+text,preview_url:false}})},'whatsapp_send',diagnostic);if(!r?.messages?.[0]?.id)throw Error('unknown_send_response');return r.messages[0].id;}
