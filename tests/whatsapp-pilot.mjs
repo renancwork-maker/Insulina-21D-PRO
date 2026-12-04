@@ -39,3 +39,20 @@ test('network and invalid JSON failures have safe fixed codes',async()=>{
  assert.deepEqual(pilotErrorDetails({code:'42501',message:'private'}),{error_code:'database_error',database_code:'42501'});
  assert.throws(()=>relevanceConfig({...env,RELEVANCE_API_URL:'bad'}),/invalid_relevance_url/);
 });
+
+test('trigger accepts conversation ID at response root',async()=>{
+ const logs=[];const result=await startJob(env,{prompt:'TESTE SOFIA 007'},null,async()=>response({conversation_id:'conv-root',job_info:{studio_id:'studio',job_id:'job'}}),x=>logs.push(x));
+ assert.equal(result.conversation_id,'conv-root');assert.equal(logs[1].top_conversation_valid,true);assert.equal(logs[1].conversation_id_valid,true);
+});
+test('trigger accepts matching nested and root IDs',async()=>{
+ const result=await startJob(env,{prompt:'test'},'conv',async()=>response({conversation_id:'conv',job_info:{studio_id:'studio',job_id:'job',conversation_id:'conv'}}));assert.equal(result.conversation_id,'conv');
+});
+test('trigger rejects conflicting IDs and preserves accepted job',async()=>{
+ await assert.rejects(startJob(env,{prompt:'test'},null,async()=>response({conversation_id:'different',job_info:{studio_id:'studio',job_id:'job',conversation_id:'conv'}})),e=>{assert.equal(e.message,'unknown_job_response');assert.deepEqual(e.acceptedJob,{studio_id:'studio',job_id:'job'});return true;});
+});
+test('missing conversation preserves accepted job without retry',async()=>{
+ let calls=0;await assert.rejects(startJob(env,{prompt:'test'},null,async()=>{calls++;return response({job_info:{studio_id:'studio',job_id:'job'}})}),e=>{assert.deepEqual(e.acceptedJob,{studio_id:'studio',job_id:'job'});return true;});assert.equal(calls,1);
+});
+test('root conversation cannot switch an existing conversation',async()=>{
+ await assert.rejects(startJob(env,{prompt:'test'},'original',async()=>response({conversation_id:'other',job_info:{studio_id:'studio',job_id:'job'}})),/unknown_job_response/);
+});

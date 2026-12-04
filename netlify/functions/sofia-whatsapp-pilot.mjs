@@ -30,7 +30,7 @@ export default async function handler(req){
   stage='persist_sent';await update({status:'sent',outbound_id:id});log('info','persist_sent',{saved:true});return json({status:'sent'});
  }catch(e){
   const details=pilotErrorDetails(e);log('error','processing_failed',{failed_stage:stage,...details});
-  if(admin&&row){try{const r=await admin.from('sofia_whatsapp_pilot_queue').update({status:'review',prompt:null,agent_prompt:null,updated_at:new Date().toISOString()}).eq('message_id',row.message_id).eq('status',row.status).select('message_id');log(r.error||r.data?.length!==1?'warn':'info','mark_review',{saved:!r.error&&r.data?.length===1});}catch{log('warn','mark_review',{saved:false});}}
+  if(admin&&row){try{const r=await admin.from('sofia_whatsapp_pilot_queue').update({...(stage==='relevance_trigger'&&e?.acceptedJob?e.acceptedJob:{}),status:'review',prompt:null,agent_prompt:null,updated_at:new Date().toISOString()}).eq('message_id',row.message_id).eq('status',row.status).select('message_id');log(r.error||r.data?.length!==1?'warn':'info','mark_review',{saved:!r.error&&r.data?.length===1});}catch{log('warn','mark_review',{saved:false});}}
   return json({status:'review_required',stage, ...details},503);
  }
 }

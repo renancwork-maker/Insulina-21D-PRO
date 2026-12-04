@@ -60,7 +60,19 @@ async function api(fetcher,url,options,operation,diagnostic){
 }
 export async function startJob(env,row,conversation,fetcher=fetch,diagnostic=()=>{}){const c=relevanceConfig(env);const content='[TESTE INTERNO DIGITALCO. Responda como Sofia, sem usar ferramentas, sem ofertas, links ou dados de clientes. Responda em português em até 3 frases. Não afirme ser humana.]\n'+row.prompt;
  const body={agent_id:env.RELEVANCE_AGENT_ID,message:{role:'user',content}};if(conversation){if(!idOk(conversation))throw Error('invalid_conversation');body.conversation_id=conversation;}
- const result=await api(fetcher,c.trigger,{method:'POST',headers:c.headers,body:JSON.stringify(body)},'relevance_trigger',diagnostic);const job=result?.job_info;diagnostic({stage:'trigger_response_shape',job_info_present:!!job,studio_id_valid:idOk(job?.studio_id),job_id_valid:idOk(job?.job_id),conversation_id_valid:idOk(job?.conversation_id)});if(!job||![job.studio_id,job.job_id,job.conversation_id].every(idOk)||conversation&&job.conversation_id!==conversation)throw Error('unknown_job_response');return {studio_id:job.studio_id,job_id:job.job_id,conversation_id:job.conversation_id,agent_prompt:content};}
+ const result=await api(fetcher,c.trigger,{method:'POST',headers:c.headers,body:JSON.stringify(body)},'relevance_trigger',diagnostic);
+ const job=result?.job_info;
+ const nested=job?.conversation_id,top=result?.conversation_id;
+ const candidates=[nested,top].filter(x=>x!==null&&x!==undefined&&x!=='');
+ const resolved=candidates[0];
+ const conflict=candidates.some(x=>x!==resolved)||!!(conversation&&resolved&&conversation!==resolved);
+ const validJob=idOk(job?.studio_id)&&idOk(job?.job_id);
+ diagnostic({stage:'trigger_response_shape',job_info_present:!!job,studio_id_valid:idOk(job?.studio_id),job_id_valid:idOk(job?.job_id),conversation_id_valid:idOk(resolved)&&!conflict,nested_conversation_valid:idOk(nested),top_conversation_valid:idOk(top),conversation_conflict:conflict});
+ if(!validJob)throw Error('unknown_job_response');
+ // Preserve acknowledged job even if the conversation cannot be resolved; never retrigger automatically.
+ if(!idOk(resolved)||conflict){const e=Error('unknown_job_response');e.acceptedJob={studio_id:job.studio_id,job_id:job.job_id};throw e;}
+ return {studio_id:job.studio_id,job_id:job.job_id,conversation_id:resolved,agent_prompt:content};}
+
 export async function pollJob(env,row,fetcher=fetch,diagnostic=()=>{}){const c=relevanceConfig(env);if(![row.studio_id,row.job_id,row.conversation_id].every(idOk))throw Error('invalid_job');
  const p=await api(fetcher,c.base+'/studios/'+row.studio_id+'/async_poll/'+row.job_id,{headers:c.headers},'relevance_poll',diagnostic);if(!Array.isArray(p?.updates))throw Error('unknown_poll_response');
  if(p.updates.some(x=>['chain-error','chain-failure','chain-failed'].includes(x.type)))throw Error('agent_failed');if(!p.updates.some(x=>x.type==='chain-success'))return null;
