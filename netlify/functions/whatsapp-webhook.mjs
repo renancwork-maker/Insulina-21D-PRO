@@ -1,3 +1,4 @@
+import {collect as commercialMessages} from './lib/sofia-commercial.mjs';
 import {pilotMessages} from './lib/whatsapp-pilot.mjs';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 const reply=(text,status=200)=>new Response(text,{status,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}});
@@ -16,7 +17,7 @@ export function extractEvents(payload,phoneId,accountId){
   }
  }return out;
 }
-export function makeHandler(env=process.env,store=async (rows,pilotRows)=>{const {createClient}=await import('@supabase/supabase-js');const admin=createClient(env.SUPABASE_URL,env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});const {error}=await admin.from('sofia_whatsapp_webhook_events').upsert(rows,{onConflict:'message_id,kind',ignoreDuplicates:true});if(error)throw error;if(pilotRows.length){const p=await admin.from('sofia_whatsapp_pilot_queue').upsert(pilotRows,{onConflict:'message_id',ignoreDuplicates:true});if(p.error)throw p.error;}}){
+export function makeHandler(env=process.env,store=async (rows,pilotRows,commercialRows=[])=>{const {createClient}=await import('@supabase/supabase-js');const admin=createClient(env.SUPABASE_URL,env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});const {error}=await admin.from('sofia_whatsapp_webhook_events').upsert(rows,{onConflict:'message_id,kind',ignoreDuplicates:true});if(error)throw error;if(pilotRows.length){const p=await admin.from('sofia_whatsapp_pilot_queue').upsert(pilotRows,{onConflict:'message_id',ignoreDuplicates:true});if(p.error)throw p.error;}if(commercialRows.length){const c=await admin.from('sofia_commercial_queue').upsert(commercialRows,{onConflict:'message_id',ignoreDuplicates:true});if(c.error)throw c.error;}}){
  return async req=>{try{
   if(req.method==='GET'){
    const q=new URL(req.url).searchParams;const token=env.WHATSAPP_VERIFY_TOKEN;
@@ -34,7 +35,7 @@ export function makeHandler(env=process.env,store=async (rows,pilotRows)=>{const
   // Fase de diagnóstico: não armazena conteúdo, telefone ou dados de saúde e não dispara a IA.
   const diagnostic=data=>console.info('[whatsapp-webhook]',JSON.stringify(data));
   diagnostic({stage:'event_filter',accepted_events:rows.length});
-  if(rows.length){const pilotRows=pilotMessages(payload,env,diagnostic);await store(rows,pilotRows);diagnostic({stage:'storage_complete',events_submitted:rows.length,queue_submitted:pilotRows.length});}
+  if(rows.length){const pilotRows=pilotMessages(payload,env,diagnostic);const commercialRows=commercialMessages(payload,env);await store(rows,pilotRows,commercialRows);diagnostic({stage:'storage_complete',events_submitted:rows.length,queue_submitted:pilotRows.length});}
   return reply('EVENT_RECEIVED');
  }catch{console.error('[whatsapp-webhook] processing_failed');return reply('temporarily unavailable',503);}};
 }
