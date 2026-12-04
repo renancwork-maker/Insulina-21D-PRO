@@ -59,3 +59,19 @@ test('missing conversation preserves accepted job without retry',async()=>{
 test('root conversation cannot switch an existing conversation',async()=>{
  await assert.rejects(startJob(env,{prompt:'test'},'original',async()=>response({conversation_id:'other',job_info:{studio_id:'studio',job_id:'job'}})),/unknown_job_response/);
 });
+
+test('verified test recipient uses outbound ninth digit but inbound exact allowlist remains',async()=>{
+ const config={...env,SOFIA_WHATSAPP_TEST_PHONE:'553588832083'};const logs=[];
+ assert.equal(pilotMessages(payload('5535988832083'),config).length,0);
+ assert.equal(pilotMessages(payload('553588832083'),config).length,1);
+ await assert.rejects(sendPilot(config,'5535988832083','oi',()=>assert.fail()));
+ const id=await sendPilot(config,config.SOFIA_WHATSAPP_TEST_PHONE,'oi',async(url,opts)=>{
+ assert.equal(url,'https://graph.facebook.com/v25.0/1530233966836868/messages');
+ assert.deepEqual(JSON.parse(opts.body),{messaging_product:'whatsapp',recipient_type:'individual',to:'5535988832083',type:'text',text:{body:'[Teste Sofia] oi',preview_url:false}});
+ return response({messages:[{id:'wamid.out'}]});},x=>logs.push(x));
+ assert.equal(id,'wamid.out');assert.equal(logs[0].recipient_variant_used,true);assert(!JSON.stringify(logs).includes('5535'));
+});
+test('Meta error diagnostics contain only numeric codes',async()=>{
+ const logs=[];await assert.rejects(sendPilot(env,env.SOFIA_WHATSAPP_TEST_PHONE,'oi',async()=>Response.json({error:{code:131030,error_subcode:42,message:'private-token'}},{status:400}),x=>logs.push(x)),/upstream_400/);
+ assert.deepEqual(logs.at(-1),{stage:'whatsapp_error',meta_code:131030,meta_subcode:42});assert(!JSON.stringify(logs).includes('private'));
+});

@@ -55,7 +55,14 @@ export function pilotErrorDetails(e){
 async function api(fetcher,url,options,operation,diagnostic){
  let r;try{r=await fetcher(url,{...options,redirect:'error',signal:AbortSignal.timeout(10000)});}catch(e){throw Error(e?.name==='TimeoutError'||e?.name==='AbortError'?'upstream_timeout':'upstream_network');}
  diagnostic({stage:'upstream_response',operation,http_status:r.status});
- if(!r.ok)throw Error('upstream_'+r.status);
+ if(!r.ok){
+  if(operation==='whatsapp_send'){
+   let e;try{e=(await r.json())?.error;}catch{}
+   const numeric=v=>Number.isSafeInteger(v)&&v>=0?v:null;
+   diagnostic({stage:'whatsapp_error',meta_code:numeric(e?.code),meta_subcode:numeric(e?.error_subcode)});
+  }
+  throw Error('upstream_'+r.status);
+ }
  try{return await r.json();}catch{throw Error('upstream_invalid_json');}
 }
 export async function startJob(env,row,conversation,fetcher=fetch,diagnostic=()=>{}){const c=relevanceConfig(env);const content='[TESTE INTERNO DIGITALCO. Responda como Sofia, sem usar ferramentas, sem ofertas, links ou dados de clientes. Responda em português em até 3 frases. Não afirme ser humana.]\n'+row.prompt;
@@ -89,4 +96,4 @@ export async function pollJob(env,row,fetcher=fetch,diagnostic=()=>{}){const c=r
  if(!text||text.length>1000||/https?:|www\.|\b\d{7,}\b|@/i.test(text))throw Error('unsafe_or_unknown_reply');
  return text;}
 
-export async function sendPilot(env,phone,text,fetcher=fetch,diagnostic=()=>{}){if(!pilotOn(env)||phone!==env.SOFIA_WHATSAPP_TEST_PHONE||!/^v\d+\.\d+$/.test(env.WHATSAPP_GRAPH_API_VERSION||'')||!env.WHATSAPP_ACCESS_TOKEN)throw Error('pilot_not_configured');const r=await api(fetcher,'https://graph.facebook.com/'+env.WHATSAPP_GRAPH_API_VERSION+'/'+env.WHATSAPP_PHONE_NUMBER_ID+'/messages',{method:'POST',headers:{Authorization:'Bearer '+env.WHATSAPP_ACCESS_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to:phone,type:'text',text:{body:'[Teste Sofia] '+text,preview_url:false}})},'whatsapp_send',diagnostic);if(!r?.messages?.[0]?.id)throw Error('unknown_send_response');return r.messages[0].id;}
+export async function sendPilot(env,phone,text,fetcher=fetch,diagnostic=()=>{}){if(!pilotOn(env)||phone!==env.SOFIA_WHATSAPP_TEST_PHONE||!/^v\d+\.\d+$/.test(env.WHATSAPP_GRAPH_API_VERSION||'')||!env.WHATSAPP_ACCESS_TOKEN)throw Error('pilot_not_configured');const recipient=phone==='553588832083'?'5535988832083':phone;diagnostic({stage:'whatsapp_send_config',recipient_variant_used:recipient!==phone,graph_version:env.WHATSAPP_GRAPH_API_VERSION});const r=await api(fetcher,'https://graph.facebook.com/'+env.WHATSAPP_GRAPH_API_VERSION+'/'+env.WHATSAPP_PHONE_NUMBER_ID+'/messages',{method:'POST',headers:{Authorization:'Bearer '+env.WHATSAPP_ACCESS_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',to:recipient,type:'text',text:{body:'[Teste Sofia] '+text,preview_url:false}})},'whatsapp_send',diagnostic);if(!r?.messages?.[0]?.id)throw Error('unknown_send_response');return r.messages[0].id;}
