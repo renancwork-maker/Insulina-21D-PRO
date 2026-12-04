@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {enabled,collect,eligibility,parseAnswer,signals,contextMessage,safeReply,trigger,poll} from '../netlify/functions/lib/sofia-commercial.mjs';
+import {enabled,collect,eligibility,parseAnswer,signals,contextMessage,safeReply,trigger,poll,testIdentity} from '../netlify/functions/lib/sofia-commercial.mjs';
 const e={SOFIA_COMMERCIAL_TEST_ENABLED:'true',SOFIA_WHATSAPP_PILOT_ENABLED:'true',SOFIA_WHATSAPP_TEST_PHONE:'553588832083',WHATSAPP_PHONE_NUMBER_ID:'1530233966836868',WHATSAPP_BUSINESS_ACCOUNT_ID:'1725631979189967',SOFIA_COMMERCIAL_AGENT_ID:'commercial',RELEVANCE_AGENT_ID:'pilot',SOFIA_COMMERCIAL_TEST_USER_ID:'11111111-1111-1111-1111-111111111111',RELEVANCE_API_URL:'https://api-bcbe5a.stack.tryrelevance.com/latest/agents/trigger',RELEVANCE_API_KEY:'fake'};
 assert.equal(enabled(e),true);assert.equal(enabled({...e,SOFIA_COMMERCIAL_TEST_ENABLED:'false'}),false);assert.equal(enabled({...e,SOFIA_COMMERCIAL_AGENT_ID:'pilot'}),false);assert.equal(enabled({...e,SOFIA_COMMERCIAL_TEST_USER_ID:''}),false);
 const msg={from:e.SOFIA_WHATSAPP_TEST_PHONE,id:'test',timestamp:Math.floor(Date.now()/1000),type:'text',text:{body:'TESTE COMERCIAL Quanto custa o VIP?'}};
@@ -12,3 +12,13 @@ assert.deepEqual(signals('Quanto custa o VIP?'),['vip_price']);assert.deepEqual(
 const d={resposta:'Olá!',intencao:'support',eventos:[],solicitar_oferta_vip:false,solicitar_checkout_vip:false,encaminhar_equipe:false,categoria_encaminhamento:null};assert.deepEqual(parseAnswer(JSON.stringify(d)),d);assert.throws(()=>parseAnswer('```'+JSON.stringify(d)));assert.throws(()=>parseAnswer(JSON.stringify({...d,eventos:['fake']})));assert.equal(safeReply(d,state),'Olá!');assert.notEqual(safeReply({...d,resposta:'Compre o VIP'},state),'Compre o VIP');assert.throws(()=>safeReply({...d,resposta:'https://evil.invalid'},state));
 const job=await trigger(e,'test',null,async(u,o)=>{assert.equal(JSON.parse(o.body).agent_id,'commercial');return Response.json({job_info:{studio_id:'studio',job_id:'job'},conversation_id:'conv'});});assert.equal(job.conversation_id,'conv');assert.deepEqual(await poll(e,job,async()=>Response.json({type:'complete',updates:[{type:'chain-success',output:{status:'complete',errors:[],output:{answer:JSON.stringify(d)}}}]})),d);
 console.log('OK: commercial guardrails, queue filters, eligibility, JSON, signals, trigger/poll mocks');
+
+const isolated={...e,SOFIA_COMMERCIAL_TEST_USER_ID:'6ccb76f3-7b9d-41de-b5bc-b0fd6f6c8309'};
+const user={id:isolated.SOFIA_COMMERCIAL_TEST_USER_ID,email:'sofia-teste@digitalco.site',email_confirmed_at:'2026-12-04T00:00:00Z'};
+const fakeAdmin=u=>({auth:{admin:{getUserById:async id=>{assert.equal(id,user.id);return {data:{user:u},error:null};}}}});
+const row={phone:isolated.SOFIA_WHATSAPP_TEST_PHONE};
+const identity=await testIdentity(fakeAdmin(user),isolated,row);assert.equal(identity.id,user.id);assert.equal(identity.state.plano,'basic');assert.equal(eligibility(identity.state).checkout_solicitado_permitido,false);
+for(const r of [{...row,phone:'5511999999999'},{...row,user_id:e.SOFIA_COMMERCIAL_TEST_USER_ID}])assert.equal(await testIdentity(fakeAdmin(user),isolated,r),null);
+for(const u of [{...user,email:'other@example.com'},{...user,email_confirmed_at:null},{...user,banned_until:'2099-01-01T00:00:00Z'},null])assert.equal(await testIdentity(fakeAdmin(u),isolated,row),null);
+assert.equal(await testIdentity(fakeAdmin(user),e,row),null);assert.equal(await testIdentity(fakeAdmin(user),{...isolated,SOFIA_COMMERCIAL_TEST_ENABLED:'false'},row),null);
+console.log('OK: dedicated Auth identity, wrong phone/user/email rejected, disabled gate, checkout blocked');

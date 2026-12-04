@@ -1,6 +1,13 @@
 import {pilotOn,relevanceConfig} from './whatsapp-pilot.mjs';
 export const CHECKOUT='https://pay.wiapy.com/v9cVKwDK5_GC?utm_source=whatsapp&utm_medium=sofia_ia&utm_campaign=upgrade_vip&utm_content=atendimento_basico&utm_term=score_alto&src=sofia&sck=upgrade_vip';
 export const enabled=e=>e.SOFIA_COMMERCIAL_TEST_ENABLED==='true'&&pilotOn(e)&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(e.SOFIA_COMMERCIAL_TEST_USER_ID||'')&&!!e.SOFIA_COMMERCIAL_AGENT_ID&&e.SOFIA_COMMERCIAL_AGENT_ID!==e.RELEVANCE_AGENT_ID;
+// Dedicated synthetic identity: never derive permissions from a real purchase or profile.
+export async function testIdentity(admin,env,row){
+ if(!enabled(env)||row.phone!==env.SOFIA_WHATSAPP_TEST_PHONE||row.phone!=='553588832083'||env.SOFIA_COMMERCIAL_TEST_USER_ID!=='6ccb76f3-7b9d-41de-b5bc-b0fd6f6c8309'||(row.user_id&&row.user_id!==env.SOFIA_COMMERCIAL_TEST_USER_ID))return null;
+ const {data,error}=await admin.auth.admin.getUserById(env.SOFIA_COMMERCIAL_TEST_USER_ID);if(error)throw error;
+ const u=data?.user;if(!u||u.id!==env.SOFIA_COMMERCIAL_TEST_USER_ID||u.email!=='sofia-teste@digitalco.site'||!u.email_confirmed_at||u.deleted_at||(u.banned_until&&Date.parse(u.banned_until)>Date.now()))return null;
+ return {id:u.id,state:{plano:'basic',acesso_ativo:true,vip_score:0,nao_ofertar:false,ultima_oferta:null,reembolso_aberto:false,atendimento_em_fila:false,compra_vip_aprovada:false,compra_vip_pendente:false,pendencia_verificada:false}};
+}
 export function collect(payload,e){if(!enabled(e))return [];const rows=[];for(const x of payload.entry||[]){if(String(x.id)!==e.WHATSAPP_BUSINESS_ACCOUNT_ID)continue;for(const c of x.changes||[]){if(c.field!=='messages'||String(c.value?.metadata?.phone_number_id)!==e.WHATSAPP_PHONE_NUMBER_ID)continue;for(const m of c.value.messages||[]){const text=m.text?.body?.trim?.(),age=Date.now()-Number(m.timestamp)*1000;if(m.from!==e.SOFIA_WHATSAPP_TEST_PHONE||m.type!=='text'||typeof m.id!=='string'||!m.id.length||m.id.length>512||typeof text!=='string'||text.length>1000||!/^TESTE COMERCIAL\s/i.test(text)||!Number.isFinite(age)||age< -60000||age>600000)continue;const prompt=text.replace(/^TESTE COMERCIAL\s+/i,'');if(!testPhrase(prompt))continue;rows.push({message_id:m.id,phone:m.from,prompt});}}}return rows;}
 const events=new Set(['satisfaction','return','extra_recipes','community','human_interest','vip_benefits','vip_price','checkout_requested','offer_declined','opt_out','support_resolved','refund_withdrawn','offer_sent']);
 const categories=new Set(['technical','payment','refund','vip_human','other']);
