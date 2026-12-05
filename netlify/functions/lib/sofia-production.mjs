@@ -2,6 +2,8 @@
 import {signals,contextMessage,trigger,poll,commercialError} from './sofia-commercial.mjs';
 export {contextMessage,trigger,poll,commercialError};
 export const OFFICIAL_PHONE_ID='1271696816028411', OFFICIAL_WABA='920470497439128';
+export const ADMIN_TEST_PHONES=['5535988832083','553588832083'];
+export const ADMIN_TEST_USER='6ccb76f3-7b9d-41de-b5bc-b0fd6f6c8309';
 export const SUPPORT='https://wa.me/5511932383351';
 export const phoneOk=p=>typeof p==='string'&&/^\d{10,15}$/.test(p);
 export const localPhone=p=>phoneOk(p)&&/^55[1-9]\d{9,10}$/.test(p)?p.slice(2):null;
@@ -15,6 +17,13 @@ export function productionConfig(e){
  return {enabled,ids,agent,credentials,all,allowlist,ready:enabled&&ids&&agent&&credentials&&(all||allowlist.length>0)};
 }
 export function allowedPhone(e,p){const c=productionConfig(e);return c.ready&&!!localPhone(p)&&(c.all||c.allowlist.includes(p));}
+export function adminTestPhone(e,p){return e.SOFIA_PRODUCTION_ADMIN_TEST_ENABLED==='true'&&e.SOFIA_PRODUCTION_ROLLOUT!=='all'&&e.SOFIA_COMMERCIAL_TEST_USER_ID===ADMIN_TEST_USER&&ADMIN_TEST_PHONES.includes(p)&&allowedPhone(e,p);}
+export async function productionIdentity(db,e,p){
+ if(!adminTestPhone(e,p))return identify(db,p);
+ const {data,error}=await db.auth.admin.getUserById(ADMIN_TEST_USER);if(error)throw error;
+ const u=data?.user;if(!u||u.id!==ADMIN_TEST_USER||u.email!=='sofia-teste@digitalco.site'||!u.email_confirmed_at||u.deleted_at||(u.banned_until&&Date.parse(u.banned_until)>Date.now()))return null;
+ return {id:u.id,plan:'basic',test:true};
+}
 const norm=s=>s.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().trim().replace(/\s+/g,' ');
 // Approved support topics only; raw text stays in WhatsApp. No medical or personal data to the model.
 export const approved={
@@ -31,7 +40,7 @@ export const approved={
 };
 export function classify(raw){
  if(typeof raw!=='string'||!raw.trim()||raw.length>1000)return {topic:'other',category:'other'};
- const t=norm(raw).replace(/[,!?]+(?=\s)/g,'');
+ const t=norm(raw).replace(/[,!?]+(?=\s)/g,'').replace(/^(oi|ola|bom dia|boa tarde|boa noite)\s+(?=como |onde |qual )/,'');
  // Always prioritize handoff over commercial intent. Never forward text or infer medical interest.
  if(/\b(reembolso|estorno|cancelar|cancelamento|devolver|arrependimento)\b/.test(t))return {topic:'refund',category:'refund'};
  if(/\b(diabetes|diabetico|diabetica|insulina|glicemia|medicamento|remedio|doenca|gravida|gestante|amament|hipoglicemia|hipertensao|pressao|dor|sintoma|peso|emagrecer|dose|alergia|medico|nutricionista|saude|tratamento|vomito|tontura)\w*/.test(t))return {topic:'other',category:'other'};
@@ -49,15 +58,25 @@ export function classify(raw){
  if(/\b(vip|premium|upgrade)\b/.test(t))return {topic:'vip_info',category:'other'};
  return {topic:'other',category:'other'};
 }
-export function collectProduction(payload,e,now=Date.now()){
- const rows=[],echoes=[];if(payload?.object!=='whatsapp_business_account'||e.SOFIA_PRODUCTION_PHONE_NUMBER_ID!==OFFICIAL_PHONE_ID||e.SOFIA_PRODUCTION_WABA_ID!==OFFICIAL_WABA)return {rows,echoes};
- for(const entry of payload.entry||[]){if(String(entry.id)!==OFFICIAL_WABA)continue;for(const change of entry.changes||[]){const v=change.value;if(String(v?.metadata?.phone_number_id)!==OFFICIAL_PHONE_ID)continue;
-  if(change.field==='smb_message_echoes'){for(const m of v.message_echoes||[]){const ts=Number(m.timestamp)*1000;if(allowedPhone(e,m.to)&&typeof m.id==='string'&&m.id.length<=512&&Number.isFinite(ts)&&ts<=now+60000&&ts>=now-86400000)echoes.push({phone:m.to,message_id:m.id,at:new Date(ts).toISOString()});}continue;}
-  if(change.field!=='messages')continue;
-  for(const m of v.messages||[]){const ts=Number(m.timestamp)*1000;if(!allowedPhone(e,m.from)||typeof m.id!=='string'||!m.id||m.id.length>512||!Number.isFinite(ts)||ts>now+60000||ts<now-600000)continue;
-   const t=classify(m.type==='text'?m.text?.body:null);rows.push({message_id:m.id,phone:m.from,topic:t.topic,category:t.category||null,commercial_event:t.event||null,received_at:new Date(ts).toISOString()});
-  }
- }}return {rows,echoes};
+export function collectProduction(payload,e,now=Date.now(),diagnostic=()=>{}){
+ const rows=[],echoes=[],cfg=productionConfig(e);
+ const object_match=payload?.object==='whatsapp_business_account';
+ diagnostic({stage:'production_config',object_match,ready:cfg.ready,enabled:cfg.enabled,ids:cfg.ids,agent:cfg.agent,credentials:cfg.credentials,all:cfg.all,allowlist_count:cfg.allowlist.length,admin_test_enabled:e.SOFIA_PRODUCTION_ADMIN_TEST_ENABLED==='true'});
+ if(!object_match||!cfg.ids)return {rows,echoes};
+ for(const entry of payload.entry||[]){const waba_match=String(entry.id)===OFFICIAL_WABA;
+ diagnostic({stage:'production_waba',waba_match});if(!waba_match)continue;
+ for(const change of entry.changes||[]){const v=change.value,phone_id_match=String(v?.metadata?.phone_number_id)===OFFICIAL_PHONE_ID;
+ const message_field=change.field==='messages',echo_field=change.field==='smb_message_echoes';
+ diagnostic({stage:'production_channel',phone_id_match,message_field,echo_field,message_count:Array.isArray(v?.messages)?v.messages.length:0,status_count:Array.isArray(v?.statuses)?v.statuses.length:0});if(!phone_id_match)continue;
+ if(echo_field){for(const m of v.message_echoes||[]){const ts=Number(m.timestamp)*1000;const sender_allowed=allowedPhone(e,m.to),id_valid=typeof m.id==='string'&&m.id.length>0&&m.id.length<=512,timestamp_valid=Number.isFinite(ts)&&ts<=now+60000&&ts>=now-86400000;diagnostic({stage:'production_echo_filter',sender_allowed,id_valid,timestamp_valid});if(sender_allowed&&id_valid&&timestamp_valid)echoes.push({phone:m.to,message_id:m.id,at:new Date(ts).toISOString()});}continue;}
+ if(!message_field)continue;
+ for(const m of v.messages||[]){const ts=Number(m.timestamp)*1000,sender_allowed=allowedPhone(e,m.from),id_valid=typeof m.id==='string'&&m.id.length>0&&m.id.length<=512,timestamp_valid=Number.isFinite(ts)&&ts<=now+60000&&ts>=now-600000;
+ const eligible=sender_allowed&&id_valid&&timestamp_valid;
+ diagnostic({stage:'production_message_filter',sender_allowed,id_valid,timestamp_valid,eligible,admin_test:adminTestPhone(e,m.from),text_message:m.type==='text',alternate_format_listed:ADMIN_TEST_PHONES.includes(m.from)&&ADMIN_TEST_PHONES.some(p=>p!==m.from&&cfg.allowlist.includes(p))});
+ if(!eligible)continue;
+ const t=classify(m.type==='text'?m.text?.body:null);rows.push({message_id:m.id,phone:m.from,topic:t.topic,category:t.category||null,commercial_event:adminTestPhone(e,m.from)?null:t.event||null,received_at:new Date(ts).toISOString()});
+ }
+ }}diagnostic({stage:'production_collect_complete',candidates:rows.length,echoes:echoes.length});return {rows,echoes};
 }
 // Strict exact matching, never guess the ninth digit for account authorization.
 export async function identify(admin,phone){const local=localPhone(phone);if(!local)return null;
