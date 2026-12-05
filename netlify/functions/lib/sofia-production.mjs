@@ -1,0 +1,75 @@
+// V4: production traffic is isolated from both existing pilots. Never persist or forward raw message text.
+import {signals,contextMessage,trigger,poll,commercialError} from './sofia-commercial.mjs';
+export {contextMessage,trigger,poll,commercialError};
+export const OFFICIAL_PHONE_ID='1271696816028411', OFFICIAL_WABA='920470497439128';
+export const SUPPORT='https://wa.me/5511932383351';
+export const phoneOk=p=>typeof p==='string'&&/^\d{10,15}$/.test(p);
+export const localPhone=p=>phoneOk(p)&&/^55[1-9]\d{9,10}$/.test(p)?p.slice(2):null;
+export function productionConfig(e){
+ const enabled=e.SOFIA_PRODUCTION_ENABLED==='true';
+ const ids=e.SOFIA_PRODUCTION_PHONE_NUMBER_ID===OFFICIAL_PHONE_ID&&e.SOFIA_PRODUCTION_WABA_ID===OFFICIAL_WABA;
+ const agent=!!e.SOFIA_COMMERCIAL_AGENT_ID&&!!e.RELEVANCE_AGENT_ID&&e.SOFIA_COMMERCIAL_AGENT_ID!==e.RELEVANCE_AGENT_ID;
+ const credentials=!!e.SOFIA_PRODUCTION_ACCESS_TOKEN&&!!e.RELEVANCE_API_KEY&&!!e.RELEVANCE_API_URL&&!!e.SUPABASE_URL&&!!e.SUPABASE_SERVICE_ROLE_KEY&&/^v\d+\.\d+$/.test(e.WHATSAPP_GRAPH_API_VERSION||'');
+ const allowlist=(e.SOFIA_PRODUCTION_ALLOWED_PHONES||'').split(',').map(x=>x.trim()).filter(phoneOk);
+ const all=e.SOFIA_PRODUCTION_ROLLOUT==='all';
+ return {enabled,ids,agent,credentials,all,allowlist,ready:enabled&&ids&&agent&&credentials&&(all||allowlist.length>0)};
+}
+export function allowedPhone(e,p){const c=productionConfig(e);return c.ready&&!!localPhone(p)&&(c.all||c.allowlist.includes(p));}
+const norm=s=>s.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().trim().replace(/\s+/g,' ');
+// Approved support topics only; raw text stays in WhatsApp. No medical or personal data to the model.
+export const approved={
+ greeting:'Olá! Sou a Sofia, assistente virtual do suporte DigitalCo 💚 Como posso ajudar?',
+ access:'Para acessar, abra app.digitalco.site e use o mesmo e-mail da compra. Se o problema continuar, nossa equipe pode ajudar por aqui.',
+ install:'Abra app.digitalco.site no navegador do celular e procure a opção de adicionar o aplicativo à tela inicial.',
+ meals:'O aplicativo reúne o cardápio, opções de substituição e receitas. Abra sua rotina de 21 dias para consultar o conteúdo.',
+ shopping:'Você pode consultar a lista de compras dentro da rotina do aplicativo.',
+ start:'No aplicativo, confirme quando estiver pronta para começar sua rotina de 21 dias.',
+ thanks:'Disponha! 💚 Se precisar de ajuda com o aplicativo, estou por aqui.',
+ vip_info:'Nossa equipe pode esclarecer os detalhes dos planos por aqui. Não é necessário adquirir outro plano para receber suporte geral.',
+ opt_out:'Tudo bem! Sua preferência por não receber ofertas será respeitada.',
+ declined:'Tudo bem, sem problema! 💚',
+};
+export function classify(raw){
+ if(typeof raw!=='string'||!raw.trim()||raw.length>1000)return {topic:'other',category:'other'};
+ const t=norm(raw).replace(/[,!?]+(?=\s)/g,'');
+ // Always prioritize handoff over commercial intent. Never forward text or infer medical interest.
+ if(/\b(reembolso|estorno|cancelar|cancelamento|devolver|arrependimento)\b/.test(t))return {topic:'refund',category:'refund'};
+ if(/\b(diabetes|diabetico|diabetica|insulina|glicemia|medicamento|remedio|doenca|gravida|gestante|amament|hipoglicemia|hipertensao|pressao|dor|sintoma|peso|emagrecer|dose|alergia|medico|nutricionista|saude|tratamento|vomito|tontura)\w*/.test(t))return {topic:'other',category:'other'};
+ if(/\b(codigo|senha|email|e-mail|cpf|cartao|pix|pagamento|cobranca|paguei|compra)\b/.test(t)&&!/^(quero comprar o vip|quero o link de pagamento do vip)[!. ]*$/.test(t))return {topic:'payment',category:'payment'};
+ if(/\b(humano|humana|atendente|equipe|pessoa|reclamacao|golpe|erro|nao funciona|nao consigo|nao abre|nao recebi|problema)\b/.test(t))return {topic:'technical',category:'technical'};
+ const ev=signals(t)[0];if(ev==='opt_out')return {topic:'opt_out',event:ev};if(ev==='offer_declined')return {topic:'declined',event:ev};
+ if(ev)return {topic:'vip_info',event:ev,category:'other'};
+ if(/^(oi|ola|bom dia|boa tarde|boa noite|oi tudo bem|ola tudo bem)[!?,. ]*$/.test(t))return {topic:'greeting'};
+ if(/^(obrigada|obrigado|muito obrigada|muito obrigado|valeu|agradeco)[!,. ]*$/.test(t))return {topic:'thanks'};
+ if(/^(como (acesso|acessar|entro|entrar|abro|abrir) (o )?(app|aplicativo)|onde (acesso|entro) (o |no )?(app|aplicativo)|qual (e )?o link (do app|do aplicativo))[?! .]*$/.test(t))return {topic:'access'};
+ if(/^(como (instalo|instalar|baixo|baixar) (o )?(app|aplicativo)( no celular)?)[?! .]*$/.test(t))return {topic:'install'};
+ if(/^(onde (vejo|encontro|esta|fica) (o |as |a )?(cardapio|receitas|substituicoes)|como (vejo|acesso) (o |as )?(cardapio|receitas))[?! .]*$/.test(t))return {topic:'meals'};
+ if(/^(onde (vejo|encontro|esta|fica) (a )?lista de compras|lista de compras)[?! .]*$/.test(t))return {topic:'shopping'};
+ if(/^(como (inicio|iniciar|comeco|comecar) (os )?21 dias|como (inicio|iniciar|comeco|comecar) (a )?rotina)[?! .]*$/.test(t))return {topic:'start'};
+ if(/\b(vip|premium|upgrade)\b/.test(t))return {topic:'vip_info',category:'other'};
+ return {topic:'other',category:'other'};
+}
+export function collectProduction(payload,e,now=Date.now()){
+ const rows=[],echoes=[];if(payload?.object!=='whatsapp_business_account'||e.SOFIA_PRODUCTION_PHONE_NUMBER_ID!==OFFICIAL_PHONE_ID||e.SOFIA_PRODUCTION_WABA_ID!==OFFICIAL_WABA)return {rows,echoes};
+ for(const entry of payload.entry||[]){if(String(entry.id)!==OFFICIAL_WABA)continue;for(const change of entry.changes||[]){const v=change.value;if(String(v?.metadata?.phone_number_id)!==OFFICIAL_PHONE_ID)continue;
+  if(change.field==='smb_message_echoes'){for(const m of v.message_echoes||[]){const ts=Number(m.timestamp)*1000;if(allowedPhone(e,m.to)&&typeof m.id==='string'&&m.id.length<=512&&Number.isFinite(ts)&&ts<=now+60000&&ts>=now-86400000)echoes.push({phone:m.to,message_id:m.id,at:new Date(ts).toISOString()});}continue;}
+  if(change.field!=='messages')continue;
+  for(const m of v.messages||[]){const ts=Number(m.timestamp)*1000;if(!allowedPhone(e,m.from)||typeof m.id!=='string'||!m.id||m.id.length>512||!Number.isFinite(ts)||ts>now+60000||ts<now-600000)continue;
+   const t=classify(m.type==='text'?m.text?.body:null);rows.push({message_id:m.id,phone:m.from,topic:t.topic,category:t.category||null,commercial_event:t.event||null,received_at:new Date(ts).toISOString()});
+  }
+ }}return {rows,echoes};
+}
+// Strict exact matching, never guess the ninth digit for account authorization.
+export async function identify(admin,phone){const local=localPhone(phone);if(!local)return null;
+ const c=await admin.from('wiapy_purchase_contacts').select('user_id,payment_id').eq('phone_digits',local).limit(101);if(c.error)throw c.error;if(!c.data?.length||c.data.length>100)return null;
+ const allOwners=new Set(c.data.map(x=>x.user_id));if(allOwners.size!==1)return null;const id=[...allOwners][0];
+ const p=await admin.from('profiles').select('id,plan,active').eq('id',id).maybeSingle();if(p.error)throw p.error;if(!p.data||p.data.active!==true||!['basic','premium'].includes(p.data.plan))return null;
+ const pay=await admin.from('wiapy_transactions').select('payment_id,user_id,status,tier,amount_cents').eq('user_id',id).limit(101);if(pay.error)throw pay.error;if(pay.data.length>100)return null;
+ const paid=pay.data.filter(x=>x.status==='paid'&&x.amount_cents>0&&c.data.some(y=>y.payment_id===x.payment_id&&y.user_id===id));
+ if(p.data.plan==='basic'&&!paid.some(x=>x.tier==='basic'))return null;
+ if(p.data.plan==='premium'&&!paid.some(x=>x.tier==='premium'))return null;
+ return {id,plan:p.data.plan};
+}
+export async function sendProduction(env,phone,text,fetcher=fetch){if(!allowedPhone(env,phone))throw Error('production_not_allowed');const r=await fetcher('https://graph.facebook.com/'+env.WHATSAPP_GRAPH_API_VERSION+'/'+OFFICIAL_PHONE_ID+'/messages',{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),headers:{Authorization:'Bearer '+env.SOFIA_PRODUCTION_ACCESS_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',to:phone,type:'text',text:{body:text,preview_url:false}})});if(!r.ok)throw Error('upstream_'+r.status);const d=await r.json();if(typeof d.messages?.[0]?.id!=='string')throw Error('unknown_send_response');return d.messages[0].id;}
+// Model can propose actions, but V4 sends only approved support copy; no invented links or medical advice.
+export function finalReply(topic,d){if(!approved[topic])return null;if(!d||d.encaminhar_equipe||d.solicitar_checkout_vip||d.solicitar_oferta_vip)return null;return approved[topic];}
