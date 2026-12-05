@@ -38,9 +38,10 @@ export default async function handler(request) {
     if (request.method === 'GET') {
       const url = new URL(request.url);
       if (url.searchParams.get('view') === 'sofia_production') {
-        const [ctl,pauses,queue]=await Promise.all([supabase.from('sofia_production_control').select('enabled,updated_at').eq('id',1).single(),supabase.from('sofia_production_pauses').select('phone,paused,reason,updated_at').eq('paused',true).order('updated_at',{ascending:false}).limit(50),supabase.from('sofia_production_queue').select('message_id,phone,status,topic,created_at,updated_at').order('created_at',{ascending:false}).limit(50)]);
+        const [ctl,pauses,queue]=await Promise.all([supabase.from('sofia_production_control').select('enabled,updated_at').eq('id',1).single(),supabase.from('sofia_production_pauses').select('phone,paused,reason,updated_at').eq('paused',true).order('updated_at',{ascending:false}).limit(50),supabase.from('sofia_production_queue').select(process.env.SOFIA_PRODUCTION_FUNNEL_ENABLED==='true'?'message_id,phone,status,topic,created_at,updated_at,plan_at_send,reply_kind,admin_test':'message_id,phone,status,topic,created_at,updated_at').order('created_at',{ascending:false}).limit(50)]);
         for(const x of [ctl,pauses,queue])if(x.error)throw x.error;
-        return answer({enabled:ctl.data.enabled,envEnabled:productionConfig(process.env).ready,rollout:process.env.SOFIA_PRODUCTION_ROLLOUT==='all'?'all':'allowlist',pauses:pauses.data,queue:queue.data});
+        let funnel=[];if(process.env.SOFIA_PRODUCTION_FUNNEL_ENABLED==='true'){const f=await supabase.from('sofia_funnel_state').select('contact_key,score,opt_out,stop_contact,updated_at').order('score',{ascending:false}).limit(50);if(f.error)throw f.error;funnel=f.data||[];}
+        return answer({funnel,funnelEnabled:process.env.SOFIA_PRODUCTION_FUNNEL_ENABLED==='true',salesEnabled:process.env.SOFIA_PRODUCTION_FUNNEL_ENABLED==='true'&&process.env.SOFIA_PRODUCTION_SALES_ENABLED==='true',enabled:ctl.data.enabled,envEnabled:productionConfig(process.env).ready,rollout:process.env.SOFIA_PRODUCTION_ROLLOUT==='all'?'all':'allowlist',pauses:pauses.data,queue:queue.data});
       }
       if (url.searchParams.get('view') === 'sofia') {
         const [scored,hot,requests,queue,events]=await Promise.all([

@@ -1,4 +1,5 @@
 // V4: production traffic is isolated from both existing pilots. Never persist or forward raw message text.
+import {recipeTopic} from './sofia-recipe-catalog.mjs';
 import {signals,contextMessage,trigger,poll,commercialError} from './sofia-commercial.mjs';
 export {contextMessage,trigger,poll,commercialError};
 export const OFFICIAL_PHONE_ID='1271696816028411', OFFICIAL_WABA='920470497439128';
@@ -40,14 +41,21 @@ export const approved={
 };
 export function classify(raw){
  if(typeof raw!=='string'||!raw.trim()||raw.length>1000)return {topic:'other',category:'other'};
- const t=norm(raw).replace(/[,!?]+(?=\s)/g,'').replace(/^(oi|ola|bom dia|boa tarde|boa noite)\s+(?=como |onde |qual )/,'');
+ const rawNorm=norm(raw);
+ if(/^(pare de me enviar mensagens|nao me mande mais mensagens|nao quero mais receber mensagens|stop|sair)[!. ]*$/.test(rawNorm))return {topic:'opt_out',event:'stop_contact'};
+ if(/^(quero receber ofertas|aceito receber ofertas)[!. ]*$/.test(rawNorm))return {topic:'vip_info',event:'opt_in',category:'commercial'};
+ const t=rawNorm.replace(/[,!?]+(?=\s)/g,'').replace(/^(oi|ola|bom dia|boa tarde|boa noite)\s+(?=como |onde |qual )/,'');
  // Always prioritize handoff over commercial intent. Never forward text or infer medical interest.
  if(/\b(reembolso|estorno|cancelar|cancelamento|devolver|arrependimento)\b/.test(t))return {topic:'refund',category:'refund'};
  if(/\b(diabetes|diabetico|diabetica|insulina|glicemia|medicamento|remedio|doenca|gravida|gestante|amament|hipoglicemia|hipertensao|pressao|dor|sintoma|peso|emagrecer|dose|alergia|medico|nutricionista|saude|tratamento|vomito|tontura)\w*/.test(t))return {topic:'other',category:'other'};
  if(/\b(codigo|senha|email|e-mail|cpf|cartao|pix|pagamento|cobranca|paguei|compra)\b/.test(t)&&!/^(quero comprar o vip|quero o link de pagamento do vip)[!. ]*$/.test(t))return {topic:'payment',category:'payment'};
  if(/\b(humano|humana|atendente|equipe|pessoa|reclamacao|golpe|erro|nao funciona|nao consigo|nao abre|nao recebi|problema)\b/.test(t))return {topic:'technical',category:'technical'};
- const ev=signals(t)[0];if(ev==='opt_out')return {topic:'opt_out',event:ev};if(ev==='offer_declined')return {topic:'declined',event:ev};
- if(ev)return {topic:'vip_info',event:ev,category:'other'};
+ if(/\b(ja comprei|ja sou vip|sou vip|vip nao liberado|comprei o vip)\b/.test(t))return {topic:'other',category:'payment'};
+ if(/^(sim|quero|pode mandar|manda|pode enviar|por favor)[?! .]*$/.test(t))return {topic:'funnel_yes'};
+ if(/^(quero saber mais sobre o plano vip|quero conhecer o vip|quero saber mais sobre o vip|me fale sobre o vip|quero saber mais sobre o plano|como funciona o vip|como funciona o plano vip|quero saber como funciona o vip|quero informacoes sobre o vip)[?! .]*$/.test(t))return {topic:'vip_info',event:'human_interest',category:'commercial'};
+ if(/^(quais (sao )?os bonus( do vip)?|quero saber sobre os bonus|quero saber sobre as receitas extras)[?! .]*$/.test(t))return {topic:'vip_info',event:'extra_recipes',category:'commercial'};
+ const ev=signals(t)[0]||(/^(manda (o )?link (do vip|de pagamento do vip)|me (manda|envia) (o )?link do vip|quero assinar o vip|quero adquirir o vip)[?! .]*$/.test(t)?'checkout_requested':null);if(ev==='opt_out')return {topic:'opt_out',event:ev};if(ev==='offer_declined')return {topic:'declined',event:ev};
+ if(ev)return {topic:'vip_info',event:ev,category:'commercial'};
  if(/^(oi|ola|bom dia|boa tarde|boa noite|oi tudo bem|ola tudo bem)[!?,. ]*$/.test(t))return {topic:'greeting'};
  if(/^(obrigada|obrigado|muito obrigada|muito obrigado|valeu|agradeco)[!,. ]*$/.test(t))return {topic:'thanks'};
  if(/^(como (acesso|acessar|entro|entrar|abro|abrir) (o )?(app|aplicativo)|onde (acesso|entro) (o |no )?(app|aplicativo)|qual (e )?o link (do app|do aplicativo))[?! .]*$/.test(t))return {topic:'access'};
@@ -55,7 +63,11 @@ export function classify(raw){
  if(/^(onde (vejo|encontro|esta|fica) (o |as |a )?(cardapio|receitas|substituicoes)|como (vejo|acesso) (o |as )?(cardapio|receitas))[?! .]*$/.test(t))return {topic:'meals'};
  if(/^(onde (vejo|encontro|esta|fica) (a )?lista de compras|lista de compras)[?! .]*$/.test(t))return {topic:'shopping'};
  if(/^(como (inicio|iniciar|comeco|comecar) (os )?21 dias|como (inicio|iniciar|comeco|comecar) (a )?rotina)[?! .]*$/.test(t))return {topic:'start'};
- if(/\b(vip|premium|upgrade)\b/.test(t))return {topic:'vip_info',category:'other'};
+ const recipe=recipeTopic(t);if(recipe)return {topic:recipe};
+ if(/^(onde (vejo|encontro|acesso) (os )?(pdfs|materiais|bonus) vip|meus pdfs vip)[?! .]*$/.test(t))return {topic:'vip_materials'};
+ if(/^(como (faco|fazer|preparo|preparar) (a |o |uma )?(omelete|tapioca|salada))[?! .]*$/.test(t))return {topic:'recipe_'+(/omelete/.test(t)?'omelete':/tapioca/.test(t)?'tapioca':'salad')};
+ if(/^(como (faco|fazer|preparo|preparar) (a |as )?receitas?|quero ajuda com (as )?receitas|tenho duvidas sobre (as )?receitas)[?! .]*$/.test(t))return {topic:'recipe_help'};
+ if(/^(vip|premium|upgrade|plano vip|quero o vip)[?! .]*$/.test(t))return {topic:'vip_info',event:'human_interest',category:'commercial'};
  return {topic:'other',category:'other'};
 }
 export function collectProduction(payload,e,now=Date.now(),diagnostic=()=>{}){
@@ -74,7 +86,7 @@ export function collectProduction(payload,e,now=Date.now(),diagnostic=()=>{}){
  const eligible=sender_allowed&&id_valid&&timestamp_valid;
  diagnostic({stage:'production_message_filter',sender_allowed,id_valid,timestamp_valid,eligible,admin_test:adminTestPhone(e,m.from),text_message:m.type==='text',alternate_format_listed:ADMIN_TEST_PHONES.includes(m.from)&&ADMIN_TEST_PHONES.some(p=>p!==m.from&&cfg.allowlist.includes(p))});
  if(!eligible)continue;
- const t=classify(m.type==='text'?m.text?.body:null);rows.push({message_id:m.id,phone:m.from,topic:t.topic,category:t.category||null,commercial_event:adminTestPhone(e,m.from)?null:t.event||null,received_at:new Date(ts).toISOString()});
+ const t=classify(m.type==='text'?m.text?.body:null);rows.push({message_id:m.id,phone:m.from,topic:t.topic,category:t.category||null,commercial_event:adminTestPhone(e,m.from)&&e.SOFIA_PRODUCTION_FUNNEL_ENABLED!=='true'?null:t.event||null,received_at:new Date(ts).toISOString()});
  }
  }}diagnostic({stage:'production_collect_complete',candidates:rows.length,echoes:echoes.length});return {rows,echoes};
 }
