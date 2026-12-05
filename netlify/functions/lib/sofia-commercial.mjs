@@ -8,7 +8,28 @@ export async function testIdentity(admin,env,row){
  const u=data?.user;if(!u||u.id!==env.SOFIA_COMMERCIAL_TEST_USER_ID||u.email!=='sofia-teste@digitalco.site'||!u.email_confirmed_at||u.deleted_at||(u.banned_until&&Date.parse(u.banned_until)>Date.now()))return null;
  return {id:u.id,state:{plano:'basic',acesso_ativo:true,vip_score:0,nao_ofertar:false,ultima_oferta:null,reembolso_aberto:false,atendimento_em_fila:false,compra_vip_aprovada:false,compra_vip_pendente:false,pendencia_verificada:false}};
 }
-export function collect(payload,e){if(!enabled(e))return [];const rows=[];for(const x of payload.entry||[]){if(String(x.id)!==e.WHATSAPP_BUSINESS_ACCOUNT_ID)continue;for(const c of x.changes||[]){if(c.field!=='messages'||String(c.value?.metadata?.phone_number_id)!==e.WHATSAPP_PHONE_NUMBER_ID)continue;for(const m of c.value.messages||[]){const text=m.text?.body?.trim?.(),age=Date.now()-Number(m.timestamp)*1000;if(m.from!==e.SOFIA_WHATSAPP_TEST_PHONE||m.type!=='text'||typeof m.id!=='string'||!m.id.length||m.id.length>512||typeof text!=='string'||text.length>1000||!/^TESTE COMERCIAL\s/i.test(text)||!Number.isFinite(age)||age< -60000||age>600000)continue;const prompt=text.replace(/^TESTE COMERCIAL\s+/i,'');if(!testPhrase(prompt))continue;rows.push({message_id:m.id,phone:m.from,prompt});}}}return rows;}
+// Diagnostic output contains only booleans, counts and fixed stage names.
+export function commercialConfig(e){
+ return {commercial_enabled:e.SOFIA_COMMERCIAL_TEST_ENABLED==='true',commercial_flag_present:!!e.SOFIA_COMMERCIAL_TEST_ENABLED,pilot_enabled:e.SOFIA_WHATSAPP_PILOT_ENABLED==='true',pilot_ready:pilotOn(e),test_phone_exact:e.SOFIA_WHATSAPP_TEST_PHONE==='553588832083',test_user_valid:/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(e.SOFIA_COMMERCIAL_TEST_USER_ID||''),test_user_exact:e.SOFIA_COMMERCIAL_TEST_USER_ID==='6ccb76f3-7b9d-41de-b5bc-b0fd6f6c8309',agent_present:!!e.SOFIA_COMMERCIAL_AGENT_ID,original_agent_present:!!e.RELEVANCE_AGENT_ID,agents_distinct:!!e.SOFIA_COMMERCIAL_AGENT_ID&&e.SOFIA_COMMERCIAL_AGENT_ID!==e.RELEVANCE_AGENT_ID,api_key_present:!!e.RELEVANCE_API_KEY,api_url_present:!!e.RELEVANCE_API_URL,supabase_url_present:!!e.SUPABASE_URL,supabase_key_present:!!e.SUPABASE_SERVICE_ROLE_KEY,ready:enabled(e)};
+}
+export function collect(payload,e,diagnostic=()=>{}){
+ diagnostic({stage:'commercial_config',...commercialConfig(e)});
+ if(!enabled(e)){diagnostic({stage:'commercial_disabled'});return [];}
+ const rows=[];
+ for(const x of payload.entry||[]){if(String(x.id)!==e.WHATSAPP_BUSINESS_ACCOUNT_ID)continue;
+ for(const c of x.changes||[]){if(c.field!=='messages'||String(c.value?.metadata?.phone_number_id)!==e.WHATSAPP_PHONE_NUMBER_ID)continue;
+ for(const m of c.value.messages||[]){
+ const text=typeof m.text?.body==='string'?m.text.body.trim():null,age=Date.now()-Number(m.timestamp)*1000;
+ const phone_match=m.from===e.SOFIA_WHATSAPP_TEST_PHONE,message_type_valid=m.type==='text',id_valid=typeof m.id==='string'&&m.id.length>0&&m.id.length<=512,text_valid=typeof text==='string'&&text.length<=1000,prefix_match=typeof text==='string'&&/^TESTE COMERCIAL\s/i.test(text),timestamp_valid=Number.isFinite(age)&&age>=-60000&&age<=600000;
+ const prompt=prefix_match?text.replace(/^TESTE COMERCIAL\s+/i,''):'';
+ const phrase_match=prefix_match&&testPhrase(prompt);
+ const eligible=phone_match&&message_type_valid&&id_valid&&text_valid&&prefix_match&&timestamp_valid&&phrase_match;
+ diagnostic({stage:'commercial_filter',phone_match,message_type_valid,id_valid,text_valid,prefix_match,timestamp_valid,phrase_match,eligible});
+ if(eligible)rows.push({message_id:m.id,phone:m.from,prompt});
+ }}}
+ diagnostic({stage:'commercial_collect_complete',commercial_queue_candidates:rows.length});return rows;
+}
+export function commercialError(e){const m=typeof e?.message==='string'?e.message:'';const known=['invalid_agent_json','unsafe_reply','invalid_job','invalid_poll','agent_failed','claim_lost','invalid_relevance_url','missing_relevance_config','unknown_send_response','pilot_not_configured'];if(known.includes(m)||/^upstream_[1-5][0-9]{2}$/.test(m))return {error_code:m};const c=e?.code;if(typeof c==='string'&&/^(?:[0-9]{2}[0-9A-Z]{3}|PGRST[0-9]{3})$/.test(c))return {error_code:'database_error',database_code:c};return {error_code:'review_required'};}
 const events=new Set(['satisfaction','return','extra_recipes','community','human_interest','vip_benefits','vip_price','checkout_requested','offer_declined','opt_out','support_resolved','refund_withdrawn','offer_sent']);
 const categories=new Set(['technical','payment','refund','vip_human','other']);
 export function parseAnswer(text){const d=JSON.parse(text);const keys=['resposta','intencao','eventos','solicitar_oferta_vip','solicitar_checkout_vip','encaminhar_equipe','categoria_encaminhamento'];if(!d||Array.isArray(d)||Object.keys(d).sort().join()!==keys.sort().join()||typeof d.resposta!=='string'||!d.resposta.trim()||d.resposta.length>1000||typeof d.intencao!=='string'||d.intencao.length>60||!Array.isArray(d.eventos)||d.eventos.length>13||d.eventos.some(x=>!events.has(x))||['solicitar_oferta_vip','solicitar_checkout_vip','encaminhar_equipe'].some(k=>typeof d[k]!=='boolean')||!(d.categoria_encaminhamento===null||categories.has(d.categoria_encaminhamento)))throw Error('invalid_agent_json');return d;}

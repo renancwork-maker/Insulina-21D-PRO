@@ -22,3 +22,13 @@ for(const r of [{...row,phone:'5511999999999'},{...row,user_id:e.SOFIA_COMMERCIA
 for(const u of [{...user,email:'other@example.com'},{...user,email_confirmed_at:null},{...user,banned_until:'2099-01-01T00:00:00Z'},null])assert.equal(await testIdentity(fakeAdmin(u),isolated,row),null);
 assert.equal(await testIdentity(fakeAdmin(user),e,row),null);assert.equal(await testIdentity(fakeAdmin(user),{...isolated,SOFIA_COMMERCIAL_TEST_ENABLED:'false'},row),null);
 console.log('OK: dedicated Auth identity, wrong phone/user/email rejected, disabled gate, checkout blocked');
+const logs=[];const diag=x=>logs.push(x);
+const greeting={...msg,text:{body:'TESTE COMERCIAL Oi'}};
+assert.equal(collect(payload(greeting),isolated,diag).length,1);
+assert.equal(logs.find(x=>x.stage==='commercial_filter').eligible,true);
+assert.equal(logs.find(x=>x.stage==='commercial_config').ready,true);
+assert.equal(logs.find(x=>x.stage==='commercial_collect_complete').commercial_queue_candidates,1);
+for(const [patch,field] of [[{from:'5511999999999'},'phone_match'],[{text:{body:'TESTE SOFIA Oi'}},'prefix_match'],[{text:{body:'TESTE COMERCIAL texto não permitido'}},'phrase_match'],[{timestamp:1},'timestamp_valid']]){logs.length=0;assert.equal(collect(payload({...greeting,...patch}),isolated,diag).length,0);assert.equal(logs.find(x=>x.stage==='commercial_filter')[field],false);}
+logs.length=0;assert.equal(collect(payload(greeting),{...isolated,SOFIA_COMMERCIAL_TEST_ENABLED:'false'},diag).length,0);assert.ok(logs.some(x=>x.stage==='commercial_disabled'));
+assert.ok(!JSON.stringify(logs).includes(isolated.SOFIA_COMMERCIAL_TEST_USER_ID));assert.ok(!JSON.stringify(logs).includes(isolated.SOFIA_WHATSAPP_TEST_PHONE));
+console.log('OK: V3 diagnostic decisions and privacy');

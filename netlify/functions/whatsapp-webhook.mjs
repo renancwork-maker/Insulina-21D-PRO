@@ -1,4 +1,4 @@
-import {collect as commercialMessages} from './lib/sofia-commercial.mjs';
+import {collect as commercialMessages,commercialError} from './lib/sofia-commercial.mjs';
 import {pilotMessages} from './lib/whatsapp-pilot.mjs';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 const reply=(text,status=200)=>new Response(text,{status,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}});
@@ -35,8 +35,8 @@ export function makeHandler(env=process.env,store=async (rows,pilotRows,commerci
   // Fase de diagnóstico: não armazena conteúdo, telefone ou dados de saúde e não dispara a IA.
   const diagnostic=data=>console.info('[whatsapp-webhook]',JSON.stringify(data));
   diagnostic({stage:'event_filter',accepted_events:rows.length});
-  if(rows.length){const pilotRows=pilotMessages(payload,env,diagnostic);const commercialRows=commercialMessages(payload,env);await store(rows,pilotRows,commercialRows);diagnostic({stage:'storage_complete',events_submitted:rows.length,queue_submitted:pilotRows.length});}
+  if(rows.length){const pilotRows=pilotMessages(payload,env,diagnostic);const commercialRows=commercialMessages(payload,env,diagnostic);diagnostic({stage:'storage_start',commercial_queue_candidates:commercialRows.length});await store(rows,pilotRows,commercialRows);diagnostic({stage:'storage_complete',events_submitted:rows.length,queue_submitted:pilotRows.length,commercial_queue_submitted:commercialRows.length});}
   return reply('EVENT_RECEIVED');
- }catch{console.error('[whatsapp-webhook] processing_failed');return reply('temporarily unavailable',503);}};
+ }catch(e){console.error('[whatsapp-webhook]',JSON.stringify({stage:'processing_failed',...commercialError(e)}));return reply('temporarily unavailable',503);}};
 }
 export default makeHandler();
