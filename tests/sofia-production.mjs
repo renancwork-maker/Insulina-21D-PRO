@@ -32,3 +32,27 @@ test('V4.1 diagnoses rejected messages and statuses without leaking private cont
  logs.length=0;const status=payload();delete status.entry[0].changes[0].value.messages;status.entry[0].changes[0].value.statuses=[{id:'status',status:'read'}];assert.equal(collectProduction(status,env,now,d).rows.length,0);assert.equal(logs.find(x=>x.stage==='production_channel').status_count,1);
  assert.equal(classify('Oi, como acesso o aplicativo?').topic,'access');
 });
+
+test('V4.3 preserves numeric Graph diagnostics and omits raw private data',async()=>{
+ const {productionError}=await import('../netlify/functions/lib/sofia-production.mjs');
+ const logs=[];let attempts=0;
+ await assert.rejects(()=>sendProduction(env,phone,'private body',async(url,opts)=>{
+  attempts++;assert.equal(url,'https://graph.facebook.com/v27.0/'+OFFICIAL_PHONE_ID+'/messages');assert.equal(opts.headers.Authorization,'Bearer fake-production');
+  return Response.json({error:{code:131042,error_subcode:42,type:'OAuthException',message:'private body fake-production '+phone,error_data:{details:'sensitive'},fbtrace_id:'private trace'}},{status:400});
+ },x=>logs.push(x)),e=>{
+  const result=productionError(e);assert.equal(result.error_code,'upstream_400');assert.equal(result.graph_error_code,131042);assert.equal(result.graph_error_subcode,42);assert.equal(result.graph_error_type,'OAuthException');assert.equal(result.graph_http_status,400);assert.match(result.graph_error_message,/payment/);
+  for(const secret of ['private body','fake-production',phone,'sensitive','private trace'])assert.ok(!JSON.stringify([result,logs]).includes(secret));return true;
+ });assert.equal(attempts,1);assert.equal(logs[0].graph_api_version,'v27.0');assert.equal(logs[0].token_present,true);
+});
+test('V4.3 unknown or non-JSON Graph errors are safe and never retried',async()=>{
+ const {productionError,productionSendDiagnostics}=await import('../netlify/functions/lib/sofia-production.mjs');
+ for(const response of [new Response('secret raw error',{status:502}),Response.json({error:{code:987654,type:'secret type',message:'secret detail'}},{status:400})]){
+  let attempts=0;await assert.rejects(()=>sendProduction(env,phone,'hello',async()=>{attempts++;return response;}),e=>{const d=productionError(e);assert.ok(!JSON.stringify(d).includes('secret'));assert.equal(d.graph_http_status,response.status);assert.equal(d.graph_error_type,null);return true;});assert.equal(attempts,1);
+ }
+ const d=productionSendDiagnostics({...env,SOFIA_PRODUCTION_ACCESS_TOKEN:'Bearer secret '},phone,'hello');assert.equal(d.token_has_whitespace,true);assert.equal(d.token_has_bearer_prefix,true);assert.ok(!JSON.stringify(d).includes('secret'));
+});
+test('V4.3 fixed detail hints distinguish parameter failures without logging raw Meta text',async()=>{
+ const {graphSendError,productionError}=await import('../netlify/functions/lib/sofia-production.mjs');
+ const r=productionError(graphSendError(400,{error:{code:100,message:'Invalid appsecret_proof supplied: super-private-value',type:'GraphMethodException'}}));
+ assert.equal(r.graph_detail_hint,'appsecret_proof');assert.ok(!JSON.stringify(r).includes('super-private-value'));
+});

@@ -89,6 +89,33 @@ export async function identify(admin,phone){const local=localPhone(phone);if(!lo
  if(p.data.plan==='premium'&&!paid.some(x=>x.tier==='premium'))return null;
  return {id,plan:p.data.plan};
 }
-export async function sendProduction(env,phone,text,fetcher=fetch){if(!allowedPhone(env,phone))throw Error('production_not_allowed');const r=await fetcher('https://graph.facebook.com/'+env.WHATSAPP_GRAPH_API_VERSION+'/'+OFFICIAL_PHONE_ID+'/messages',{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),headers:{Authorization:'Bearer '+env.SOFIA_PRODUCTION_ACCESS_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',to:phone,type:'text',text:{body:text,preview_url:false}})});if(!r.ok)throw Error('upstream_'+r.status);const d=await r.json();if(typeof d.messages?.[0]?.id!=='string')throw Error('unknown_send_response');return d.messages[0].id;}
+// Never log raw Graph responses: they may contain tokens, recipients or message content.
+const graphHints={100:'Invalid parameter or unsupported request',190:'Access token rejected',10:'Permission denied',200:'Permission denied',131005:'Access denied',131008:'Required parameter missing',131009:'Invalid parameter value',131021:'Sender and recipient are the same',131026:'Message undeliverable',131030:'Recipient not in allowed list',131031:'Account locked',131042:'Business payment or eligibility issue',131047:'Customer service window expired',131048:'Spam rate limit',131049:'Delivery restricted by Meta',131056:'Pair rate limit',133010:'Phone number not registered',4:'Rate limit',80007:'Rate limit'};
+const graphTypes=new Set(['OAuthException','GraphMethodException','GraphAPIException','WhatsAppApiException','Exception','APIException']);
+const graphNumber=v=>Number.isSafeInteger(v)&&v>=0&&v<=999999999?v:null;
+export function productionSendDiagnostics(env,phone,text){
+ const token=env.SOFIA_PRODUCTION_ACCESS_TOKEN||'';
+ return {graph_api_version:/^v\d+\.\d+$/.test(env.WHATSAPP_GRAPH_API_VERSION||'')?env.WHATSAPP_GRAPH_API_VERSION:null,official_phone_match:env.SOFIA_PRODUCTION_PHONE_NUMBER_ID===OFFICIAL_PHONE_ID,token_present:!!token,token_has_whitespace:/\s/.test(token),token_has_bearer_prefix:/^Bearer\s/i.test(token),token_has_outer_quotes:/^["']|["']$/.test(token),recipient_digits:phoneOk(phone)?phone.length:null,admin_test:adminTestPhone(env,phone),body_length:typeof text==='string'?text.length:null};
+}
+// Fixed labels only, even if Meta echoes arbitrary text in message/details.
+function graphDetailHint(err){
+ const text=[err?.message,err?.error_data?.details].filter(x=>typeof x==='string').join(' ').slice(0,8192);
+ const patterns=[[/appsecret_proof|app secret proof/i,'appsecret_proof'],[/access token|oauth token/i,'access_token'],[/payment|billing|credit line/i,'billing'],[/recipient|\bto\b.*(parameter|invalid)|phone number format/i,'recipient'],[/24.hour|customer service window|re.engagement/i,'service_window'],[/permission|not authorized/i,'permission'],[/phone number.*regist/i,'registration'],[/unsupported.*(version|request)|version.*unsupported/i,'unsupported_request'],[/messaging_product/i,'messaging_product'],[/parameter|invalid value/i,'parameter']];
+ return patterns.find(([re])=>re.test(text))?.[1]||null;
+}
+export function graphSendError(status,payload){
+ const err=payload?.error;const code=graphNumber(err?.code),subcode=graphNumber(err?.error_subcode);
+ const e=Error('upstream_'+status);
+ e.graph={graph_http_status:status,graph_error_code:code,graph_error_subcode:subcode,graph_error_type:graphTypes.has(err?.type)?err.type:null,graph_error_message:graphHints[code]||'Unclassified Graph error; raw response omitted for privacy',graph_error_present:!!err,graph_detail_hint:graphDetailHint(err)};
+ return e;
+}
+export function productionError(e){return {...commercialError(e),...(e?.graph||{})};}
+export async function sendProduction(env,phone,text,fetcher=fetch,diagnostic=()=>{}){
+ if(!allowedPhone(env,phone))throw Error('production_not_allowed');
+ diagnostic({stage:'graph_send_request',...productionSendDiagnostics(env,phone,text)});
+ const r=await fetcher('https://graph.facebook.com/'+env.WHATSAPP_GRAPH_API_VERSION+'/'+OFFICIAL_PHONE_ID+'/messages',{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),headers:{Authorization:'Bearer '+env.SOFIA_PRODUCTION_ACCESS_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',recipient_type:'individual',to:phone,type:'text',text:{body:text,preview_url:false}})});
+ if(!r.ok){let d=null;try{d=await r.json();}catch{}throw graphSendError(r.status,d);}
+ const d=await r.json();if(typeof d.messages?.[0]?.id!=='string'||!d.messages[0].id)throw Error('unknown_send_response');return d.messages[0].id;
+}
 // Model can propose actions, but V4 sends only approved support copy; no invented links or medical advice.
 export function finalReply(topic,d){if(!approved[topic])return null;if(!d||d.encaminhar_equipe||d.solicitar_checkout_vip||d.solicitar_oferta_vip)return null;return approved[topic];}

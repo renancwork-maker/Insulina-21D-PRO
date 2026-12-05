@@ -1,8 +1,8 @@
 import {createHash} from 'node:crypto';
 import {createClient} from '@supabase/supabase-js';
-import {productionConfig,allowedPhone,localPhone,productionIdentity,adminTestPhone,ADMIN_TEST_PHONES,approved,finalReply,sendProduction,contextMessage,trigger,poll,commercialError} from './lib/sofia-production.mjs';
+import {productionConfig,allowedPhone,localPhone,productionIdentity,adminTestPhone,ADMIN_TEST_PHONES,approved,finalReply,sendProduction,contextMessage,trigger,poll,productionError} from './lib/sofia-production.mjs';
 export const config={schedule:'* * * * *'};
-const log=x=>console.info('[sofia-production-v4.1]',JSON.stringify(x));
+const log=x=>console.info('[sofia-production-v4.3]',JSON.stringify(x));
 const response=x=>new Response(x);
 export default async function(){const env=process.env,cfg=productionConfig(env);log({stage:'config',enabled:cfg.enabled,ids:cfg.ids,agent:cfg.agent,credentials:cfg.credentials,ready:cfg.ready,all:cfg.all});if(!cfg.ready)return response('disabled');let db,row,stage='connect';
  try{db=createClient(env.SUPABASE_URL,env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});stage='claim';const claim=await db.rpc('sofia_production_claim');if(claim.error)throw claim.error;row=claim.data?.[0];if(!row){log({stage:'idle'});return response('idle');}
@@ -16,7 +16,7 @@ export default async function(){const env=process.env,cfg=productionConfig(env);
   log({stage:'human_queue',category});if(!await active()||await paused()){await update({status:'human',user_id:userId||null});return response('human');}
   await update({status:'sending',user_id:userId||null});stage='handoff_ack';if(!await active()||await paused()){await update({status:'human'});return response('human');}
   const ack=category==='refund'?'Olá! Sou a Sofia, assistente virtual da DigitalCo. Registrei sua solicitação para a equipe. O atendimento continuará por aqui, sem necessidade de contratar outro plano.':'Olá! Sou a Sofia, assistente virtual da DigitalCo. Registrei seu atendimento para nossa equipe humana. Continue por aqui, neste WhatsApp.';
-  const outbound=await sendProduction(env,row.phone,ack);await update({status:'human',outbound_id:outbound});return response('human');};
+  const outbound=await sendProduction(env,row.phone,ack,fetch,log);await update({status:'human',outbound_id:outbound});return response('human');};
  if(!await active()){log({stage:'blocked_inactive'});await update({status:'blocked'});return response('blocked');}if(await paused()||await openTicket()){log({stage:'paused_or_ticket'});await update({status:'human'});return response('human');}
  stage='identity';const identity=await productionIdentity(db,env,row.phone);if(!identity||row.user_id&&row.user_id!==identity.id){log({stage:'identity_unverified',admin_test:isTest});return await handoff(row.category==='refund'?'refund':'other',null);}
  log({stage:'identity_verified',admin_test:identity.test===true});if(identity.plan!=='basic')return await handoff(row.category==='refund'?'refund':'vip_human',identity.id);
@@ -30,6 +30,6 @@ export default async function(){const env=process.env,cfg=productionConfig(env);
  }
  stage='poll';const d=await poll(env,row);if(!d){log({stage:'polling'});await update({status:'polling'});return response('polling');}log({stage:'agent_json_valid'});const text=finalReply(row.topic,d);if(!text)return await handoff('other',identity.id);
  stage='recheck';if(!await active()||await paused()||await openTicket()){await update({status:'human'});return response('human');}const re=await productionIdentity(db,env,row.phone);if(!re||re.id!==identity.id||re.plan!=='basic'){await update({status:'blocked'});return response('blocked');}
- await update({status:'sending'});stage='send';if(!await active()||await paused()||await openTicket()){await update({status:'human'});return response('human');}const outbound=await sendProduction(env,row.phone,text);await update({status:'sent',outbound_id:outbound});log({stage:'sent'});return response('sent');
- }catch(e){log({stage:'review',operation:stage,...commercialError(e)});if(db&&row)try{await db.from('sofia_production_queue').update({status:'review',updated_at:new Date().toISOString()}).eq('message_id',row.message_id).eq('status',row.status);}catch{}return new Response('review',{status:503});}
+ await update({status:'sending'});stage='send';if(!await active()||await paused()||await openTicket()){await update({status:'human'});return response('human');}const outbound=await sendProduction(env,row.phone,text,fetch,log);await update({status:'sent',outbound_id:outbound});log({stage:'sent'});return response('sent');
+ }catch(e){log({stage:'review',operation:stage,...productionError(e)});if(db&&row)try{await db.from('sofia_production_queue').update({status:'review',updated_at:new Date().toISOString()}).eq('message_id',row.message_id).eq('status',row.status);}catch{}return new Response('review',{status:503});}
 }
