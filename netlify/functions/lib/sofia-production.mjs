@@ -28,7 +28,7 @@ export async function productionIdentity(db,e,p){
 const norm=s=>s.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().trim().replace(/\s+/g,' ');
 // Approved support topics only; raw text stays in WhatsApp. No medical or personal data to the model.
 export const approved={
- greeting:'Olá! Sou a Sofia, assistente virtual do suporte DigitalCo 💚 Como posso ajudar?',
+ greeting:'Oi! Aqui é a Sofia, do atendimento automatizado da DigitalCo 💚 Como posso ajudar?',
  access:'Para acessar, abra app.digitalco.site e use o mesmo e-mail da compra. Se o problema continuar, nossa equipe pode ajudar por aqui.',
  install:'Abra app.digitalco.site no navegador do celular e procure a opção de adicionar o aplicativo à tela inicial.',
  meals:'O aplicativo reúne o cardápio, opções de substituição e receitas. Abra sua rotina de 21 dias para consultar o conteúdo.',
@@ -70,6 +70,37 @@ export function classify(raw){
  if(/^(vip|premium|upgrade|plano vip|quero o vip)[?! .]*$/.test(t))return {topic:'vip_info',event:'human_interest',category:'commercial'};
  return {topic:'other',category:'other'};
 }
+// V6: tolerant local intent routing. Never store raw text, email, or medical details.
+export function classifyV6(raw){
+ if(typeof raw!=='string'||!raw.trim()||raw.length>1000)return {topic:'clarify'};
+ const t=norm(raw).replace(/[!?.,;:]+/g,' ').replace(/\s+/g,' ').trim();
+ const old=classify(raw);
+ if(['stop_contact','opt_out','offer_declined','opt_in'].includes(old.event))return old;
+ if(/\b(falta de ar intensa|nao consigo respirar|dificuldade para respirar|dor (forte )?no peito|desmaiei|desmaiou|inconsciente|convulsao|suspeita de avc|reacao alergica grave|overdose|vou me matar|quero me matar|emergencia medica)\b/.test(t))return {topic:'urgent_health'};
+ if(/\b(voce e (um |uma )?(robo|bot|ia|humana|pessoa real|inteligencia artificial)|estou falando com (um |uma )?(robo|bot|ia|humana|pessoa real))\b/.test(t))return {topic:'bot_identity'};
+ if(old.category==='refund'){if(/^(qual|como funciona|quanto tempo|qual e o prazo|qual o prazo)\b/.test(t)&&!/\b(quero|solicito|pedi|ja pedi)\b/.test(t))return {topic:'refund_info'};return old;}
+ if(/\b(excluir|apagar|deletar|eliminar)\b.*\b(conta|dados|cadastro)\b/.test(t))return {topic:'privacy',category:'other'};
+ // A product title is not a medical question. Genuine medical content takes precedence over sales.
+ const medical=t.replace(/\b(o )?segredo da insulina\b/g,'produto').replace(/\bingredientes? (de|da) insulina\b/g,'ingredientes da receita').replace(/\bachocolatado da insulina\b/g,'receita');
+ if(/\b(diabet\w*|insulina|glicemia|medicamento\w*|remedio\w*|doenca\w*|gravida|gestante|amament\w*|hipoglicemia|hipertensao|pressao|dor|sintoma\w*|dose\w*|alerg\w*|medico|nutricionista|saude|tratamento|vomito|tontura|emagrecer|peso)\b/.test(medical))return {topic:'safe_health',category:'other'};
+ if(/\b(tres ingredientes|escolher um|misturar tudo|usar os tres|bater tudo)\b/.test(t))return {topic:'secret_mix'};
+ if(/\b(bate com leite|bater com leite|agua ou cha|leite ou agua|qual liquido|qual leite)\b/.test(t))return {topic:'secret_liquid'};
+ if(/\b(segredo da insulina|gel grego|achocolatado da insulina|ativador hormonal|cha|chas|shot|shots)\b/.test(t)&&/\b(tomar|preparo|preparar|ingredientes|escolher|onde|receita|funciona|todos os dias|so o cha|so cha|leite|agua)\b/.test(t)&&!/\b(diabet\w*|medicamento\w*|remedio\w*|glicemia|hipoglicemia|gestante|gravida|pressao|alergia|dor|sintoma|dose|tratamento)\b/.test(t)&&!(/\b(paguei|pagamento|comprei|recebi|cobranca)\b/.test(t)))return {topic:'secret_recipes'};
+ if(/\b(calendario|dia atual|dia de hoje|qual dia|meu dia|dia [0-9]+)\b/.test(t)&&!/\b(paguei|pagamento|comprei|reembolso)\b/.test(t))return {topic:'calendar'};
+ if(/\b(nao recebi|nao chegou|vip nao liberado|cobraram|cobrado|paguei e|fiz o pagamento mas|comprei mas|pagamento nao|pagamento duplicado)\b/.test(t))return {topic:'purchase_claim',category:'payment'};
+ if(/\b(ja comprei|ja sou vip|sou vip|comprei|paguei|fiz o pagamento|pagamento (aprovado|feito))\b/.test(t))return {topic:'purchase_access'};
+ if(/\b(esqueci|recuperar|redefinir|trocar|criar)\b.*\b(senha|codigo)\b|\b(senha|codigo)\b.*\b(nao|errad\w*|invalid\w*)\b/.test(t))return {topic:'password'};
+ if(/\b(nao consigo|nao sei|nao estou conseguindo|nao abre|nao entra|erro)\b.*\b(acessar|entrar|app|aplicativo|login|acesso)\b/.test(t)||/\b(app|aplicativo|login|acesso)\b.*\b(nao abre|nao funciona|erro)\b/.test(t))return {topic:'access_problem',category:'technical'};
+ if(/\b(humano|humana|atendente|pessoa real)\b/.test(t))return {topic:'human_request'};
+ if(/^(eu )?(quero (saber|entender) (mais|mas)|quero saber|me explique|me explica|nao entendi|como assim|e isso|isso|pode explicar)$/.test(t))return {topic:'clarify'};
+ if(/\bsegredo da insulina\b/.test(t)&&/\b(saber|conhecer|sobre|funciona|produto|explic\w*)\b/.test(t))return {topic:'product_info'};
+ if(old.topic.startsWith('receita_')||old.topic.startsWith('recipe_')||old.topic==='vip_materials')return old;
+ if(/\b(ingrediente\w*|preparo|preparar|receita\w*|bater|bate|mistur\w*|tres ingredientes|escolher um|leite|agua|cha)\b/.test(t)&&!old.event)return {topic:'recipe_help'};
+ if(/\b(nao funciona|problema|erro|reclamacao|golpe)\b/.test(t)&&!old.event)return {topic:'access_problem',category:'technical'};
+ if(old.category==='payment')return {topic:'payment_question'};
+ if(old.category==='other')return {topic:'clarify'};
+ return old;
+}
 export function collectProduction(payload,e,now=Date.now(),diagnostic=()=>{}){
  const rows=[],echoes=[],cfg=productionConfig(e);
  const object_match=payload?.object==='whatsapp_business_account';
@@ -86,7 +117,7 @@ export function collectProduction(payload,e,now=Date.now(),diagnostic=()=>{}){
  const eligible=sender_allowed&&id_valid&&timestamp_valid;
  diagnostic({stage:'production_message_filter',sender_allowed,id_valid,timestamp_valid,eligible,admin_test:adminTestPhone(e,m.from),text_message:m.type==='text',alternate_format_listed:ADMIN_TEST_PHONES.includes(m.from)&&ADMIN_TEST_PHONES.some(p=>p!==m.from&&cfg.allowlist.includes(p))});
  if(!eligible)continue;
- const t=classify(m.type==='text'?m.text?.body:null);rows.push({message_id:m.id,phone:m.from,topic:t.topic,category:t.category||null,commercial_event:adminTestPhone(e,m.from)&&e.SOFIA_PRODUCTION_FUNNEL_ENABLED!=='true'?null:t.event||null,received_at:new Date(ts).toISOString()});
+ const t=(e.SOFIA_PRODUCTION_FUNNEL_ENABLED==='true'?classifyV6:classify)(m.type==='text'?m.text?.body:null);rows.push({message_id:m.id,phone:m.from,topic:t.topic,category:t.category||null,commercial_event:adminTestPhone(e,m.from)&&e.SOFIA_PRODUCTION_FUNNEL_ENABLED!=='true'?null:t.event||null,received_at:new Date(ts).toISOString()});
  }
  }}diagnostic({stage:'production_collect_complete',candidates:rows.length,echoes:echoes.length});return {rows,echoes};
 }
