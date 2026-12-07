@@ -30,7 +30,7 @@
       <div id="cs-code-row" hidden><label for="cs-code">Código recebido por e-mail</label><input id="cs-code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Código de acesso"></div><button id="cs-direct-submit" type="submit">Entrar no aplicativo</button><button id="cs-private" type="button" style="background:#e8eee6;color:#173d2c">Acessar meus dados e fotos salvos</button><button id="cs-resend" type="button" hidden>Reenviar código</button><button id="cs-change" type="button" hidden>Alterar e-mail</button>
     </form>
     <p id="cs-direct-msg" role="status" aria-live="polite"></p>
-    <p class="cs-help">Não localizou sua compra? <a href="https://wa.me/5511932383351">Fale com o suporte</a>.</p>
+    <p class="cs-help">Não localizou sua compra? <a href="mailto:suporte@digitalco.site">Fale com o suporte</a>.</p>
   </section>`;
   document.body.appendChild(cover);
   const form=document.getElementById('cs-direct-form');
