@@ -49,6 +49,8 @@ export function classify(raw){
  if(/\b(reembolso|estorno|cancelar|cancelamento|devolver|arrependimento)\b/.test(t))return {topic:'refund',category:'refund'};
  if(/\b(diabetes|diabetico|diabetica|insulina|glicemia|medicamento|remedio|doenca|gravida|gestante|amament|hipoglicemia|hipertensao|pressao|dor|sintoma|peso|emagrecer|dose|alergia|medico|nutricionista|saude|tratamento|vomito|tontura)\w*/.test(t))return {topic:'other',category:'other'};
  if(/\b(codigo|senha|email|e-mail|cpf|cartao|pix|pagamento|cobranca|paguei|compra)\b/.test(t)&&!/^(quero comprar o vip|quero o link de pagamento do vip)[!. ]*$/.test(t))return {topic:'payment',category:'payment'};
+ if(/\b(voces? disseram|me disseram|prometeram|mandaria|mandariam|enviariam|enviar no whatsapp|mandar no whatsapp|nao recebi (o )?(link|acesso|material|conteudo))\b/.test(t))return {topic:'delivery_question',category:'technical'};
+ if(/\b(nao da pra entrar|nao da para entrar|nao consigo entrar|nao consigo acessar|nao estou conseguindo (entrar|acessar)|nao entra|nao entra em nada|nao consigo abrir|nao abre|esta bloqueado|ta bloqueado|conteudo bloqueado|material bloqueado|bloqueou|bloqueada|bloqueado|erro ao entrar|erro no acesso|problema no acesso|problema para acessar)\b/.test(t))return {topic:'access_problem',category:'technical'};
  if(/\b(humano|humana|atendente|equipe|pessoa|reclamacao|golpe|erro|nao funciona|nao consigo|nao abre|nao recebi|problema)\b/.test(t))return {topic:'technical',category:'technical'};
  if(/\b(ja comprei|ja sou vip|sou vip|vip nao liberado|comprei o vip)\b/.test(t))return {topic:'other',category:'payment'};
  if(/^(sim|quero|pode mandar|manda|pode enviar|por favor)[?! .]*$/.test(t))return {topic:'funnel_yes'};
@@ -76,7 +78,15 @@ export function classifyV6(raw){
  const t=norm(raw).replace(/[!?.,;:]+/g,' ').replace(/\s+/g,' ').trim();
  const old=classify(raw);
  if(['stop_contact','opt_out','offer_declined','opt_in'].includes(old.event))return old;
+ // Emergencies must be checked first: 'nao consigo respirar' must never fall into access_problem.
  if(/\b(falta de ar intensa|nao consigo respirar|dificuldade para respirar|dor (forte )?no peito|desmaiei|desmaiou|inconsciente|convulsao|suspeita de avc|reacao alergica grave|overdose|vou me matar|quero me matar|emergencia medica)\b/.test(t))return {topic:'urgent_health'};
+ // Support phrases ('ja disse', 'me disseram', 'nao consigo entrar') must never hide a refund or a health question; the product name 'segredo da insulina' is not a health term.
+ const healthText=t.replace(/\b(o )?segredo da insulina\b/g,'produto').replace(/\bingredientes? (de|da) insulina\b/g,'ingredientes da receita').replace(/\bachocolatado da insulina\b/g,'receita');
+ const supportOnly=old.category!=='refund'&&!/\b(diabet\w*|insulina|glicemia|medicamento\w*|remedio\w*|gravida|gestante|hipoglicemia|pressao|dor|sintoma\w*|dose\w*|alerg\w*|tratamento)\b/.test(healthText);
+ if(supportOnly&&/\b(estao de brincadeira|ta de brincadeira|estao brincando|que absurdo|isso e um absurdo|ninguem responde|nao resolveu|ja falei|ja disse|continua igual|mesma resposta|nao adiantou|estou esperando|estou aguardando)\b/.test(t))return {topic:'frustration',category:'technical'};
+ if(supportOnly&&/\b(voces? disseram|me disseram|prometeram|mandaria|mandariam|enviariam|enviar no whatsapp|mandar no whatsapp|nao recebi (o )?(link|acesso|material|conteudo))\b/.test(t))return {topic:'delivery_question',category:'technical'};
+ // Bare 'nao consigo'/'nao sei' are too generic (e.g. 'nao sei se posso tomar com diabetes', 'nao consigo cancelar'); only explicit access phrases, and never over refund/health.
+ if(supportOnly&&/\b(nao da pra entrar|nao da para entrar|nao consigo entrar|nao consigo acessar|nao estou conseguindo (entrar|acessar)|nao entra|nao entra em nada|nao consigo abrir|nao abre|esta bloqueado|ta bloqueado|conteudo bloqueado|material bloqueado|bloqueou|bloqueada|bloqueado|erro ao entrar|erro no acesso|problema no acesso|problema para acessar)\b/.test(t))return {topic:'access_problem',category:'technical'};
  if(/\b(voce e (um |uma )?(robo|bot|ia|humana|pessoa real|inteligencia artificial)|estou falando com (um |uma )?(robo|bot|ia|humana|pessoa real))\b/.test(t))return {topic:'bot_identity'};
  if(old.category==='refund'){if(/^(qual|como funciona|quanto tempo|qual e o prazo|qual o prazo)\b/.test(t)&&!/\b(quero|solicito|pedi|ja pedi)\b/.test(t))return {topic:'refund_info'};return old;}
  if(/\b(excluir|apagar|deletar|eliminar)\b.*\b(conta|dados|cadastro)\b/.test(t))return {topic:'privacy',category:'other'};
