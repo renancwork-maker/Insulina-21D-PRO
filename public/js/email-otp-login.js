@@ -35,6 +35,8 @@
   document.body.appendChild(cover);
   const form=document.getElementById('cs-direct-form');
   const field=document.getElementById('cs-direct-id');
+  // Link do e-mail de acesso (?email=): preenche o campo e tira o e-mail da barra de endereço.
+  try{const pre=(params.get('email')||'').trim();if(pre.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(pre))field.value=pre;if(params.has('email')){const u=new URL(location.href);u.searchParams.delete('email');history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch{}
   const submit=document.getElementById('cs-direct-submit');
   const msg=document.getElementById('cs-direct-msg');
   let busy=false, sent=false, privateMode=false, checkedToken=null, syncSeq=0;
