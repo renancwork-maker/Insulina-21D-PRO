@@ -5,14 +5,38 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Seu código de acesso - Clube do Segredo</title>
 </head>
-<body style="margin:0;background:#fff;font-family:Arial,sans-serif;color:#24352c;">
-  <div style="max-width:480px;margin:0 auto;padding:24px;font-size:16px;line-height:1.5;">
-    <h1 style="margin:0 0 16px;color:#19583c;font-size:24px;">Clube do Segredo</h1>
-    <p>Use este código para acessar sua conta:</p>
-    <p style="margin:16px 0;padding:16px;background:#f0f5ef;color:#19583c;font-size:32px;font-weight:bold;letter-spacing:4px;text-align:center;">{{ .Token }}</p>
-    <p>Volte à tela de acesso do aplicativo e digite o código. Por segurança, mantenha-o em sigilo.</p>
-    <p>Se você não solicitou o acesso, pode ignorar esta mensagem.</p>
-    <p style="margin-top:24px;color:#50685c;">Equipe Clube do Segredo<br>DigitalCo</p>
-  </div>
+<body style="margin:0;padding:0;background:#e9e5d7;color:#173b31;font-family:'Segoe UI',Arial,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#e9e5d7;">
+    <tr>
+      <td align="center" style="padding:24px 10px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#fbf8f1;border:1px solid #d9c293;border-radius:22px;overflow:hidden;">
+          <tr>
+            <td align="center" style="padding:28px 24px;background:#16382a;">
+              <p style="margin:0 0 8px;color:#f3d38b;font-size:11px;font-weight:bold;letter-spacing:1px;">SEGREDO DA INSULINA • 21 DIAS</p>
+              <h1 style="margin:0;color:#fff;font:bold 26px/1.25 Georgia,'Times New Roman',serif;">Confirme seu acesso</h1>
+            </td>
+          </tr>
+          <tr>
+            <td align="center" style="padding:24px 28px;">
+              <p style="margin:0 0 16px;font-size:15px;line-height:1.5;">Use este código para confirmar seu e-mail no aplicativo.</p>
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff;border:1px solid #d9c293;border-radius:14px;">
+                <tr>
+                  <td align="center" style="padding:14px;">
+                    <p style="margin:0 0 5px;color:#735411;font-size:11px;font-weight:bold;letter-spacing:1px;">CÓDIGO DE CONFIRMAÇÃO</p>
+                    <p style="margin:0;color:#16382a;font-size:32px;font-weight:bold;letter-spacing:4px;">{{ .Token }}</p>
+                  </td>
+                </tr>
+              </table>
+              <p style="margin:16px 0 0;font-size:15px;line-height:1.5;">Volte ao app, digite o código e toque em <strong>Confirmar código</strong>.</p>
+              <p style="margin:8px 0 0;color:#53645b;font-size:13px;line-height:1.5;">Mantenha o código em sigilo. Se você não solicitou o acesso, pode ignorar este e-mail.</p>
+            </td>
+          </tr>
+          <tr>
+            <td align="center" style="padding:16px 24px;background:#fff;border-top:1px solid #d9c293;color:#53645b;font-size:13px;">Equipe Clube do Segredo</td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
 </body>
 </html>
