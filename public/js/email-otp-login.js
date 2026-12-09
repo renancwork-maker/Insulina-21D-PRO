@@ -41,22 +41,58 @@
   const msg=document.getElementById('cs-direct-msg');
   let busy=false, sent=false, privateMode=params.has('privado'), checkedToken=null, syncSeq=0;
   const code=document.getElementById('cs-code'), codeRow=document.getElementById('cs-code-row'), resend=document.getElementById('cs-resend'), change=document.getElementById('cs-change');
+  const resendDelayMs=60_000;
+  const resendAfter=new Map();
+  let resendTimer;
   function showMessage(text,error=false){msg.textContent=text;msg.className=error?'error':'';}
+  function updateResend(){
+    clearTimeout(resendTimer);
+    const address=field.value.trim().toLowerCase();
+    const seconds=Math.ceil(((resendAfter.get(address)||0)-Date.now())/1000);
+    resend.disabled=busy||seconds>0;
+    resend.textContent=seconds>0?`Reenviar código em ${seconds} s`:'Reenviar código';
+    if(sent&&seconds>0)resendTimer=setTimeout(updateResend,1000);
+  }
+  function showCodeStep(identifier){
+    sent=true;
+    field.readOnly=true;
+    code.value='';
+    codeRow.hidden=resend.hidden=change.hidden=false;
+    code.focus();
+    showMessage(`Procure em ${identifier} pelo e-mail do Clube do Segredo (acesso@auth.digitalco.site). A mensagem pode levar alguns minutos. Confira também o Lixo Eletrônico ou Spam. Se o endereço estiver errado, toque em Alterar e-mail.`);
+  }
   async function process(sendOnly=false){
     if(busy)return;const identifier=field.value.trim(),sb=window.__clubeSupabase;
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)){showMessage('Informe um e-mail válido utilizado na compra.',true);return;}if(!sb){showMessage('Aguarde o carregamento e tente novamente.',true);return;}
     const action=!privateMode?'direct':(!sent||sendOnly)?'send':'verify';if(action==='verify'&&!/^\d{6,10}$/.test(code.value.trim())){showMessage('Digite o código recebido.',true);return;}
+    if(action==='send'&&Date.now()<(resendAfter.get(identifier.toLowerCase())||0)){
+      showMessage('Aguarde um minuto antes de solicitar outro código.',true);return;
+    }
     busy=true;submit.disabled=resend.disabled=true;showMessage('');
     try{
       const res=await fetch('/api/purchase-direct-login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({identifier,action,code:action==='verify'?code.value.trim():undefined})});const body=await res.json();
       if(!res.ok){showMessage(body.error==='purchase_not_found'?'Compra não localizada. Confira o e-mail informado.':body.error==='invalid_code'?'Código incorreto ou expirado. Confira ou solicite outro.':'Não foi possível continuar. Tente novamente ou fale com o suporte.',true);return;}
-      if(action==='direct'&&body.verification_required===true){privateMode=true;const r=await fetch('/api/purchase-direct-login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({identifier,action:'send'})});if(!r.ok)throw Error('otp_send');sent=true;field.readOnly=true;codeRow.hidden=resend.hidden=change.hidden=false;code.focus();showMessage('Confirme o código enviado ao e-mail da compra. Confira também o spam.');return;}
+      if(action==='direct'&&body.verification_required===true){
+        privateMode=true;
+        const address=identifier.toLowerCase();
+        if(Date.now()>=(resendAfter.get(address)||0)){
+          const result=await fetch('/api/purchase-direct-login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({identifier,action:'send'})});
+          if(!result.ok)throw Error('otp_send');
+          resendAfter.set(address,Date.now()+resendDelayMs);
+        }
+        showCodeStep(identifier);
+        return;
+      }
       if(action==='direct'){try{localStorage.removeItem('clube-simple-current')}catch{}sessionStorage.removeItem('clube-simple-tab-v1');location.assign('/acesso-simples.html'+location.search);return;}
-      if(action==='send'){sent=true;field.readOnly=true;codeRow.hidden=resend.hidden=change.hidden=false;code.focus();showMessage('Se houver uma compra aprovada, o código chegará ao e-mail da compra. Confira o spam.');return;}
+      if(action==='send'){
+        resendAfter.set(identifier.toLowerCase(),Date.now()+resendDelayMs);
+        showCodeStep(identifier);
+        return;
+      }
       const {error}=await sb.auth.setSession({access_token:body.access_token,refresh_token:body.refresh_token});if(error)throw error;
       location.replace('/'+location.search);
     }catch{showMessage('Não foi possível concluir o acesso. Tente novamente.',true)}
-    finally{busy=false;submit.disabled=resend.disabled=false;submit.textContent=sent?'Confirmar código':privateMode?'Enviar código':'Entrar no aplicativo';}
+    finally{busy=false;submit.disabled=false;updateResend();submit.textContent=sent?'Confirmar código':privateMode?'Enviar código':'Entrar no aplicativo';}
   }
   form.addEventListener('submit',e=>{e.preventDefault();process()});resend.addEventListener('click',()=>process(true));change.addEventListener('click',()=>{if(busy)return;sent=false;privateMode=params.has('privado');field.readOnly=false;codeRow.hidden=resend.hidden=change.hidden=true;code.value='';submit.textContent='Entrar no aplicativo';showMessage('');field.focus()});
   function updateNotice(){if(sessionStorage.getItem('clube-update-v3')||document.getElementById('cs-update-banner'))return;const b=document.createElement('aside');b.id='cs-update-banner';b.setAttribute('role','region');b.setAttribute('aria-label','Novidades do aplicativo');b.style.cssText='position:fixed;z-index:2147483400;bottom:12px;left:12px;right:12px;max-width:460px;margin:auto;padding:16px;background:#fffdf5;color:#173d2c;border:2px solid #8cb79b;border-radius:16px;box-shadow:0 8px 28px #0004;font:16px/1.45 system-ui';b.innerHTML='<strong>💚 Temos novidades para você!</strong><p>Atualizamos o aplicativo para facilitar sua jornada de emagrecimento, com cardápio personalizado, frutas, hidratação e acompanhamento dos 21 dias. Sua compra continua válida.</p><button type="button" style="width:100%;padding:12px;border:0;border-radius:10px;background:#196747;color:white;font-weight:700;font-size:16px">Entendi</button>';b.querySelector('button').onclick=()=>{sessionStorage.setItem('clube-update-v3','1');b.remove()};document.body.append(b);}
