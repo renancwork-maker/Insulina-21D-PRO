@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const src=read('public/js/protocol-main.js'),calls=[];
+let stored=null,dbRow=null;
+const ctx=vm.createContext({window:{},Intl,Date,SIMPLE:false,journey:null,profile:{age:40},draftProfile:{age:40},uid:()=> 'test',check:r=>{if(r.error)throw Error(r.error);return r.data},home(){ctx.opened=true},humanError:Error,getProfile:async()=>({age:40}),svc:()=>({from:()=>({select(){return this},eq(){return this},async maybeSingle(){return {data:dbRow}}}),rpc:async(name,args)=>{calls.push({name,args});stored??={start_date:'2026-12-09',ingredients_confirmed:true};return {data:stored}}})});
+vm.runInContext(read('public/js/protocol-model.js'),ctx);ctx.M=ctx.window.ProtocolModel;
+vm.runInContext(src.slice(src.indexOf('async function getJourney('),src.indexOf('function waterBlock('))+src.slice(src.indexOf('function state()'),src.indexOf('function dayView('))+src.slice(src.indexOf('async function afterOnboarding()'),src.indexOf('function historyReplace()')),ctx);
+await vm.runInContext('afterOnboarding()',ctx);assert.equal(calls.length,0);assert.equal(ctx.opened,true);
+dbRow={start_date:'2026-11-13',ingredients_confirmed:true,v72_started_explicitly_at:null};assert.equal(await vm.runInContext('getJourney(uid())',ctx),null);
+await vm.runInContext('ensureJourney(uid())',ctx);assert.equal(calls.length,1);assert.equal(calls[0].name,'clube_iniciar_protocolo_v72');assert.equal(calls[0].args.p_profile.age,40);assert.equal(ctx.journey.start_date,'2026-12-09');assert.equal(ctx.draftProfile,null);
+await vm.runInContext('ensureJourney(uid())',ctx);assert.equal(calls.length,1);
+dbRow={start_date:'2026-11-13',ingredients_confirmed:true,v72_started_explicitly_at:'2026-11-13T00:00:00Z'};assert.equal((await vm.runInContext('getJourney(uid())',ctx)).start_date,'2026-11-13');
+const sql=read('supabase/26_SUPABASE_SYNC.sql');assert.match(sql,/SECURITY INVOKER/);assert.match(sql,/auth\.uid\(\)/);assert.match(sql,/clube_protocolo_sessao_segura\(\)/);assert.match(sql,/pg_advisory_xact_lock/);assert.match(sql,/America\/Sao_Paulo/);assert.match(sql,/IF NOT EXISTS \(SELECT 1 FROM public\.clube_sync_cutover/);assert.match(sql,/REVOKE ALL ON public\.clube_sync_cutover, public\.clube_legacy_access FROM PUBLIC, anon, authenticated/);assert.match(src,/draftProfile=row;profile=.*?await afterOnboarding\(\);return;/);assert.match(src,/INICIAR MEU PROTOCOLO/);assert.match(read('public/js/email-otp-login.js'),/body\.verification_required===true/);assert.match(read('netlify/functions/email-templates.mjs'),/Se solicitado, confirme o código/);
+console.log('OK: perfil em memória até confirmação, início RPC com data oficial, data não confirmada ignorada, duplo clique sem reinício, alterações administrativas, segurança estrutural da migration. SQL não executado no Supabase.');

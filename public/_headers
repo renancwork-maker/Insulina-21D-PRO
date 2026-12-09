@@ -39,3 +39,12 @@
 
 /js/pwa-install.js
   Cache-Control: no-cache
+
+/fase-2
+  Cache-Control: no-store
+/fase-2/*
+  Cache-Control: no-store
+/js/fase2-*
+  Cache-Control: no-cache
+/css/fase2.css
+  Cache-Control: no-cache

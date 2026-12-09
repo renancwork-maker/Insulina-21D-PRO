@@ -19,6 +19,9 @@ export default async function handler(request){
   const id=accountFromCookie(request,SUPABASE_SERVICE_ROLE_KEY,'account');
   if(!id)return json({error:'access_required'},401);
   const admin=createClient(SUPABASE_URL,SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
+  const {data:legacy,error:le}=await admin.from('clube_legacy_access').select('user_id').eq('user_id',id).maybeSingle();
+  if(le)return json({error:'service_unavailable'},503);
+  if(!legacy)return json({error:'verification_required'},403);
   const {data,error}=await admin.from('clube_individual_plans').select('reset_version').eq('user_id',id).maybeSingle();
   if(error)return json({error:'service_unavailable'},503);
   return json({ok:true,local_id:readCookie(request).split('.')[1],...(data?{private_plan:true,reset_version:data.reset_version}:{})});
@@ -41,6 +44,8 @@ export default async function handler(request){
   if(!(payments||[]).some(x=>['basic','premium'].includes(x.tier)))return absent();
   // Direct access is deliberately NOT a Supabase identity or account session.
   if(action==='direct'){
+   const {data:legacy,error:le}=await admin.from('clube_legacy_access').select('user_id').eq('user_id',id).maybeSingle();if(le)throw le;
+   if(!legacy)return json({ok:true,verification_required:true});
    // Registrar somente depois de identificar uma compra paga. Não concede identidade Auth.
    const ua=request.headers.get('user-agent')||'';
    const os=/iPhone|iPad|iPod/i.test(ua)?'ios':/Android/i.test(ua)?'android':/Windows|Macintosh|Linux|CrOS/i.test(ua)?'desktop':'other';

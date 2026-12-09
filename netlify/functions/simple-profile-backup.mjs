@@ -31,6 +31,7 @@ export default async function handler(request){
  try{
  const {data:p,error:pe}=await db.from('profiles').select('active').eq('id',id).maybeSingle();if(pe)throw pe;if(!p||p.active!==true)return reply({error:'access_required'},403);
  const {data:paid,error:payErr}=await db.from('wiapy_transactions').select('payment_id').eq('user_id',id).eq('status','paid').in('tier',['basic','premium']).limit(1);if(payErr)throw payErr;if(!paid?.length)return reply({error:'access_required'},403);
+ const {data:legacy,error:le}=await db.from('clube_legacy_access').select('user_id').eq('user_id',id).maybeSingle();if(le)throw le;if(!legacy)return reply({error:'verification_required'},403);
  const table='clube_simple_device_backups';
  if(body.action==='load'){const {data,error}=await db.from(table).select('snapshot,revision').eq('user_id',id).eq('device_hash',deviceHash).maybeSingle();if(error)throw error;return reply({ok:true,snapshot:data?.snapshot??null,revision:data?.revision??0},200,device);}
  if(body.action==='delete'){const {error}=await db.from(table).delete().eq('user_id',id).eq('device_hash',deviceHash);if(error)throw error;return reply({ok:true});}

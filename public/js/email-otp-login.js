@@ -23,7 +23,7 @@
   cover.innerHTML=`<section id="cs-direct-card" aria-label="Acesso de compradores">
     <div class="cs-eyebrow">Segredo da Insulina • 21 dias</div>
     <h1>Entre no seu aplicativo</h1>
-    <p>Digite o e-mail da compra. Sem senha e sem código.</p>
+    <p>Digite o e-mail da compra. Novas contas confirmam um código para proteger o progresso.</p>
     <div class="cs-update" style="background:#e5f2e5;border:1px solid #a8c5ac;border-radius:12px;padding:12px;margin:14px 0"><strong>Temos novidades para você!</strong><p style="margin:6px 0 0">O aplicativo ficou mais simples! Sua compra continua válida.</p></div><form id="cs-direct-form" novalidate>
       <label for="cs-direct-id">E-mail da compra</label>
       <input id="cs-direct-id" type="email" inputmode="email" autocomplete="username" required placeholder="Seu e-mail da compra" maxlength="254"/>
@@ -39,7 +39,7 @@
   try{const pre=(params.get('email')||'').trim();if(pre.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(pre))field.value=pre;if(params.has('email')){const u=new URL(location.href);u.searchParams.delete('email');history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch{}
   const submit=document.getElementById('cs-direct-submit');
   const msg=document.getElementById('cs-direct-msg');
-  let busy=false, sent=false, privateMode=false, checkedToken=null, syncSeq=0;
+  let busy=false, sent=false, privateMode=params.has('privado'), checkedToken=null, syncSeq=0;
   const code=document.getElementById('cs-code'), codeRow=document.getElementById('cs-code-row'), resend=document.getElementById('cs-resend'), change=document.getElementById('cs-change');
   function showMessage(text,error=false){msg.textContent=text;msg.className=error?'error':'';}
   async function process(sendOnly=false){
@@ -50,6 +50,7 @@
     try{
       const res=await fetch('/api/purchase-direct-login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({identifier,action,code:action==='verify'?code.value.trim():undefined})});const body=await res.json();
       if(!res.ok){showMessage(body.error==='purchase_not_found'?'Compra não localizada. Confira o e-mail informado.':body.error==='invalid_code'?'Código incorreto ou expirado. Confira ou solicite outro.':'Não foi possível continuar. Tente novamente ou fale com o suporte.',true);return;}
+      if(action==='direct'&&body.verification_required===true){privateMode=true;const r=await fetch('/api/purchase-direct-login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({identifier,action:'send'})});if(!r.ok)throw Error('otp_send');sent=true;field.readOnly=true;codeRow.hidden=resend.hidden=change.hidden=false;code.focus();showMessage('Confirme o código enviado ao e-mail da compra. Confira também o spam.');return;}
       if(action==='direct'){try{localStorage.removeItem('clube-simple-current')}catch{}sessionStorage.removeItem('clube-simple-tab-v1');location.assign('/acesso-simples.html'+location.search);return;}
       if(action==='send'){sent=true;field.readOnly=true;codeRow.hidden=resend.hidden=change.hidden=false;code.focus();showMessage('Se houver uma compra aprovada, o código chegará ao e-mail da compra. Confira o spam.');return;}
       const {error}=await sb.auth.setSession({access_token:body.access_token,refresh_token:body.refresh_token});if(error)throw error;
@@ -57,7 +58,7 @@
     }catch{showMessage('Não foi possível concluir o acesso. Tente novamente.',true)}
     finally{busy=false;submit.disabled=resend.disabled=false;submit.textContent=sent?'Confirmar código':privateMode?'Enviar código':'Entrar no aplicativo';}
   }
-  form.addEventListener('submit',e=>{e.preventDefault();process()});resend.addEventListener('click',()=>process(true));change.addEventListener('click',()=>{if(busy)return;sent=false;privateMode=false;field.readOnly=false;codeRow.hidden=resend.hidden=change.hidden=true;code.value='';submit.textContent='Entrar no aplicativo';showMessage('');field.focus()});
+  form.addEventListener('submit',e=>{e.preventDefault();process()});resend.addEventListener('click',()=>process(true));change.addEventListener('click',()=>{if(busy)return;sent=false;privateMode=params.has('privado');field.readOnly=false;codeRow.hidden=resend.hidden=change.hidden=true;code.value='';submit.textContent='Entrar no aplicativo';showMessage('');field.focus()});
   function updateNotice(){if(sessionStorage.getItem('clube-update-v3')||document.getElementById('cs-update-banner'))return;const b=document.createElement('aside');b.id='cs-update-banner';b.setAttribute('role','region');b.setAttribute('aria-label','Novidades do aplicativo');b.style.cssText='position:fixed;z-index:2147483400;bottom:12px;left:12px;right:12px;max-width:460px;margin:auto;padding:16px;background:#fffdf5;color:#173d2c;border:2px solid #8cb79b;border-radius:16px;box-shadow:0 8px 28px #0004;font:16px/1.45 system-ui';b.innerHTML='<strong>💚 Temos novidades para você!</strong><p>Atualizamos o aplicativo para facilitar sua jornada de emagrecimento, com cardápio personalizado, frutas, hidratação e acompanhamento dos 21 dias. Sua compra continua válida.</p><button type="button" style="width:100%;padding:12px;border:0;border-radius:10px;background:#196747;color:white;font-weight:700;font-size:16px">Entendi</button>';b.querySelector('button').onclick=()=>{sessionStorage.setItem('clube-update-v3','1');b.remove()};document.body.append(b);}
   async function sync(){const store=window.__clubeUsuarioStore,sb=window.__clubeSupabase;if(!store?.getState||!sb)return;const state=store.getState();if(!state.ready)return;const seq=++syncSeq;if(!state.user){if(!simpleChecked&&!params.has('privado')&&!params.has('novo')){simpleChecked=true;try{const r=await fetch('/api/purchase-direct-login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'simple-status'})});if(seq!==syncSeq)return;if(r.ok){location.replace('/acesso-simples.html'+location.search);return;}if(r.status===401)try{localStorage.removeItem('clube-simple-current')}catch{}}catch{}}document.getElementById('cs-update-banner')?.remove();cover.hidden=false;checkedToken=null;return;}
     const {data}=await sb.auth.getSession();const token=data?.session?.access_token;if(seq!==syncSeq)return;

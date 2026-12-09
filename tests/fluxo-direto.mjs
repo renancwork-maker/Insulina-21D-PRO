@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 const read=p=>fs.readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const src=read('public/js/protocol-main.js');
-const ctx=vm.createContext({window:{},Intl,Date,journey:null,profile:{},uid:()=> 'test',check:r=>r.data,home(){ctx.opened=true},svc:()=>({from:()=>({upsert:async row=>{ctx.saved=row;return {data:row}}})})});
+const ctx=vm.createContext({window:{},Intl,Date,SIMPLE:true,journey:null,profile:{},uid:()=> 'test',check:r=>r.data,home(){ctx.opened=true},svc:()=>({from:()=>({upsert:async row=>{ctx.saved=row;return {data:row}}})})});
 vm.runInContext(read('public/js/protocol-model.js'),ctx);ctx.M=ctx.window.ProtocolModel;
 vm.runInContext(src.slice(src.indexOf('function state()'),src.indexOf('function dayView('))+src.slice(src.indexOf('async function afterOnboarding()'),src.indexOf('function historyReplace()')),ctx);
 await vm.runInContext('afterOnboarding()',ctx);assert.equal(ctx.saved,undefined);assert.equal(ctx.opened,true);assert.equal(vm.runInContext('state().phase',ctx),'prepare');await vm.runInContext('ensureJourney(uid())',ctx);assert.equal(ctx.saved.start_date,ctx.M.dateNow());assert.equal(vm.runInContext('state().day',ctx),1);ctx.saved=null;await vm.runInContext('ensureJourney(uid())',ctx);assert.equal(ctx.saved,null);

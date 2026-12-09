@@ -17,6 +17,7 @@ function isValidConfig() {
 }
 
 export default async function handler() {
+  if(process.env.NO_LOGIN_REMINDER_EMAIL_ENABLED==='false')return Response.json({ok:true,disabled:true});
   if (!isValidConfig()) {
     console.error('[lembrete-sem-login] Configuracao obrigatoria ausente ou invalida');
     return Response.json({ok:false,error:'not_configured'},{status:503});

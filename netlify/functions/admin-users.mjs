@@ -1,4 +1,3 @@
-import {productionConfig} from './lib/sofia-production.mjs';
 import { createClient } from '@supabase/supabase-js';
 import {randomUUID} from 'node:crypto';
 import {getAppUrl,sendResendEmail} from './access-email.mjs';
@@ -37,25 +36,10 @@ export default async function handler(request) {
 
     if (request.method === 'GET') {
       const url = new URL(request.url);
-      if (url.searchParams.get('view') === 'sofia_production') {
-        const [ctl,pauses,queue]=await Promise.all([supabase.from('sofia_production_control').select('enabled,updated_at').eq('id',1).single(),supabase.from('sofia_production_pauses').select('phone,paused,reason,updated_at').eq('paused',true).order('updated_at',{ascending:false}).limit(50),supabase.from('sofia_production_queue').select(process.env.SOFIA_PRODUCTION_FUNNEL_ENABLED==='true'?'message_id,phone,status,topic,created_at,updated_at,plan_at_send,reply_kind,admin_test':'message_id,phone,status,topic,created_at,updated_at').order('created_at',{ascending:false}).limit(50)]);
-        for(const x of [ctl,pauses,queue])if(x.error)throw x.error;
-        let funnel=[];if(process.env.SOFIA_PRODUCTION_FUNNEL_ENABLED==='true'){const f=await supabase.from('sofia_funnel_state').select('contact_key,score,opt_out,stop_contact,updated_at').order('score',{ascending:false}).limit(50);if(f.error)throw f.error;funnel=f.data||[];}
-        return answer({funnel,funnelEnabled:process.env.SOFIA_PRODUCTION_FUNNEL_ENABLED==='true',salesEnabled:process.env.SOFIA_PRODUCTION_FUNNEL_ENABLED==='true'&&process.env.SOFIA_PRODUCTION_SALES_ENABLED==='true',enabled:ctl.data.enabled,envEnabled:productionConfig(process.env).ready,rollout:process.env.SOFIA_PRODUCTION_ROLLOUT==='all'?'all':'allowlist',pauses:pauses.data,queue:queue.data});
-      }
-      if (url.searchParams.get('view') === 'sofia') {
-        const [scored,hot,requests,queue,events]=await Promise.all([
-         supabase.from('sofia_customer_state').select('user_id',{count:'exact',head:true}),
-         supabase.from('sofia_customer_state').select('user_id',{count:'exact',head:true}).gte('score',70).eq('opt_out',false),
-         supabase.from('sofia_support_queue').select('id',{count:'exact',head:true}).eq('status','open'),
-         supabase.from('sofia_support_queue').select('id,user_id,phone_digits,category,created_at,notified_at').eq('status','open').order('created_at',{ascending:false}).limit(50),
-         supabase.from('sofia_events').select('id',{count:'exact',head:true})]);
-        for(const r of [scored,hot,requests,queue,events])if(r.error)throw r.error;
-        const {data:scores,error:se}=await supabase.from('sofia_customer_state').select('user_id,score,opt_out,updated_at').order('score',{ascending:false}).limit(50);if(se)throw se;
-        const ids=[...new Set([...(scores||[]).map(x=>x.user_id),...(queue.data||[]).map(x=>x.user_id).filter(Boolean)])];
-        let profiles=[];if(ids.length){const r=await supabase.from('profiles').select('id,email,plan,active').in('id',ids);if(r.error)throw r.error;profiles=r.data||[];}
-        const byId=new Map(profiles.map(x=>[x.id,x]));
-        return answer({statistics:{scored:scored.count||0,hot:hot.count||0,open:requests.count||0,events:events.count||0},scores:(scores||[]).map(x=>({...x,profile:byId.get(x.user_id)||null})),queue:(queue.data||[]).map(x=>({...x,profile:byId.get(x.user_id)||null}))});
+      if(url.searchParams.get('view')==='fase2'){
+        const {data,error}=await supabase.from('fase2_payments').select('payment_id,email,user_id,status,amount_cents,email_sent_at,email_attempts,updated_at').order('updated_at',{ascending:false}).limit(100);
+        if(error)return answer({error:'fase2_not_configured'},503);
+        return answer({payments:data||[]});
       }
       if (url.searchParams.get('view') === 'vip_funnel') {const {data,error}=await supabase.rpc('clube_vip_statistics');if(error)return answer({error:'vip_analytics_unavailable'},503);return answer({statistics:data});}
       if (url.searchParams.get('view') === 'app_activity') {
@@ -102,23 +86,6 @@ export default async function handler(request) {
       return answer({users:(data||[]).map(u=>({...u,appActivity:activityByUser.get(u.id)||null})),total:count||0,page,pageSize:50});
     }
     const body = await request.json().catch(()=>null);
-    if(body?.action==='sofia_production_switch'){
-      if(typeof body.enabled!=='boolean')return answer({error:'invalid_switch'},400);
-      if(body.enabled&&!productionConfig(process.env).ready)return answer({error:'production_env_disabled'},409);
-      const {error}=await supabase.rpc('sofia_production_switch',{p_enabled:body.enabled});if(error)throw error;return answer({ok:true});
-    }
-    if(body?.action==='sofia_production_pause'){
-      if(typeof body.phone!=='string'||!/^55\d{10,11}$/.test(body.phone)||typeof body.paused!=='boolean')return answer({error:'invalid_phone_or_pause'},400);
-      const {error}=await supabase.rpc('sofia_production_set_pause',{p_phone:body.phone,p_paused:body.paused});if(error)throw error;return answer({ok:true});
-    }
-    if(body?.action==='sofia_production_review'){
-      if(typeof body.messageId!=='string'||!body.messageId||body.messageId.length>512)return answer({error:'invalid_message'},400);
-      const {error}=await supabase.from('sofia_production_queue').update({status:'human',updated_at:new Date().toISOString()}).eq('message_id',body.messageId).eq('status','review');if(error)throw error;return answer({ok:true});
-    }
-    if(body?.action==='sofia_resolve'){
-      if(!validUUID(body.ticketId))return answer({error:'invalid_ticket'},400);
-      const {error}=await supabase.from('sofia_support_queue').update({status:'resolved',resolved_at:new Date().toISOString()}).eq('id',body.ticketId).eq('status','open');if(error)throw error;return answer({ok:true});
-    }
     // Cadastro manual exclusivo de administrador autenticado. Nunca expor service_role no navegador.
     if (body?.action === 'create_manual') {
       const email=normalize(body.email);

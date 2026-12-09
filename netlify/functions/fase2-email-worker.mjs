@@ -1,0 +1,3 @@
+import {admin,checked,sendDelivery,json} from './lib/fase2.mjs';
+export default async function(){if(process.env.FASE2_PURCHASE_EMAIL_ENABLED==='false')return json({ok:true,disabled:true});try{const db=admin(),rows=checked(await db.from('fase2_payments').select('payment_id').eq('status','paid').is('email_sent_at',null).lt('email_attempts',5).or('email_attempt_at.is.null,email_attempt_at.lt.'+new Date(Date.now()-900000).toISOString()).limit(10));for(const row of rows){try{await sendDelivery(db,row.payment_id);}catch{console.warn('[fase2-email] retry pending');}}return json({ok:true});}catch{return json({error:'worker_failed'},503);}}
+export const config={schedule:'*/15 * * * *'};

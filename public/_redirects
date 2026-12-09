@@ -1,3 +1,13 @@
+/fase-2/assets/favicon.svg /images/favicon.svg 200
+/fase-2/assets/icon-192.png /images/icon-192.png 200
+/fase-2/assets/fase2.css /css/fase2.css 200
+/fase-2/assets/protocol-model.js /js/protocol-model.js 200
+/fase-2/assets/fase2-model.js /js/fase2-model.js 200
+/fase-2/assets/fase2-ui.js /js/fase2-ui.js 200
+/fase-2 /fase-2/index.html 200
+/fase-2/ /fase-2/index.html 200
+/fase2 /fase-2 301
+/fase2/ /fase-2 301
 /privacidade /privacidade/index.html 200
 /privacidade/ /privacidade/index.html 200
 /termos /termos/index.html 200

@@ -1,6 +1,8 @@
 import { timingSafeEqual, randomUUID, createHmac } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { buildEmail } from './email-templates.mjs';
+import { isPhase2Event } from './lib/fase2.mjs';
+import { processPhase2 } from './lib/fase2-payment.mjs';
 
 const response = (payload, status = 200) => Response.json(payload, { status, headers: { 'Cache-Control': 'no-store' } });
 const secureEqual = (a, b) => {
@@ -91,10 +93,12 @@ async function sendPurchaseEmail(admin, paymentId, tier, name, email, userId) {
 export default async function handler(request) {
   if (request.method !== 'POST') return response({ ok:false, error:'method_not_allowed' },405);
   if (!secureEqual(request.headers.get('authorization'), process.env.WIAPY_WEBHOOK_TOKEN)) return response({ok:false,error:'not_authorized'},401);
-  const required = ['SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY','WIAPY_BASIC_CHECKOUT_ID','WIAPY_PREMIUM_CHECKOUT_ID','RESEND_API_KEY','RESEND_FROM_EMAIL','APP_URL'];
-  if (required.some(k => !process.env[k])) return response({ok:false,error:'not_configured'},503);
   let body;
   try { body = await request.json(); } catch { return response({ok:false,error:'invalid_json'},400); }
+  if (isPhase2Event(body)) return processPhase2(body);
+  const purchaseEmails = process.env.WIAPY_PURCHASE_EMAIL_ENABLED !== 'false';
+  const required = ['SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY','WIAPY_BASIC_CHECKOUT_ID','WIAPY_PREMIUM_CHECKOUT_ID',...(purchaseEmails?['RESEND_API_KEY','RESEND_FROM_EMAIL','APP_URL']:[])];
+  if (required.some(k => !process.env[k])) return response({ok:false,error:'not_configured'},503);
   const checkoutId = String(body?.checkout?.id || '');
   let tier;
   try { tier = getTier(checkoutId); } catch { return response({ok:false,error:'checkout_configuration_error'},503); }
@@ -131,7 +135,7 @@ export default async function handler(request) {
       if (contactError) console.warn('[wiapy] phone contact not saved',String(contactError.code || 'db_error'));
     }
     if(tier==='premium'){try{const actor=createHmac('sha256',process.env.SUPABASE_SERVICE_ROLE_KEY).update('clube-local-account-v1:'+userId).digest('hex').slice(0,48);await admin.rpc('clube_vip_attribute',{p_actor:actor,p_payment_id:paymentId});}catch{/* Analytics nunca bloqueia compra ou e-mail. */}}
-    const mail = await sendPurchaseEmail(admin,paymentId,tier,name,email,userId);
+    const mail = purchaseEmails ? await sendPurchaseEmail(admin,paymentId,tier,name,email,userId) : 'disabled';
     return response({ok:true,action:'purchase_processed',tier,email_status:mail});
   } catch (error) {
     console.error('Wiapy webhook failed:',String(error?.code || error?.message || 'server_error').slice(0,80));
