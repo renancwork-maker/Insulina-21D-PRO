@@ -41,6 +41,24 @@
   <p class="manual-note" id="manual-result" role="status" aria-live="polite"></p>
   <small>Somente administradores autorizados podem usar esta função. O cadastro manual gera um registro interno de R$ 0,00 no Supabase, sem cobrança na Wiapy. Liberar o Básico não remove o VIP existente.</small>
 </section>
+<section class="manual-customer" aria-labelledby="legacy-access-heading">
+  <h2 id="legacy-access-heading">Acesso legado por e-mail</h2>
+  <p>Ao ativar o modo legado, quem souber o e-mail da compra pode abrir a versão simples sem código. O navegador usa cookies para manter esse acesso.</p>
+  <form id="legacy-access-form">
+    <div class="manual-fields">
+      <div><label for="legacy-email">E-mail da compra</label>
+        <input id="legacy-email" type="email" autocomplete="off" required maxlength="254"></div>
+      <div><label for="legacy-mode">Modo de acesso</label>
+        <select id="legacy-mode" required>
+          <option value="">Selecione</option>
+          <option value="legacy">Legado (e-mail e cookies)</option>
+          <option value="protected">Protegido (código por e-mail)</option>
+        </select></div>
+    </div>
+    <button type="submit" class="primary" id="legacy-save">Salvar modo de acesso</button>
+  </form>
+  <p class="manual-note" id="legacy-result" role="status" aria-live="polite"></p>
+</section>
 <div class="toolbar"><form id="search-form"><input id="search" type="search" placeholder="Pesquisar por e-mail ou nome" aria-label="Pesquisar cliente"><button class="primary">Pesquisar</button></form><span class="subtext">50 clientes por página</span></div>
 <div class="table-scroll"><table><thead><tr><th>Cliente</th><th>Plano</th><th>Acesso</th><th>Cadastro</th><th>Última entrada</th><th>PWA</th><th>Ação</th></tr></thead><tbody id="customer-rows"><tr><td colspan="7">Carregando…</td></tr></tbody></table></div>
 <div class="pagination"><button id="prev" class="outline">← Anterior</button><span id="page-label"></span><button id="next" class="outline">Próxima →</button></div>

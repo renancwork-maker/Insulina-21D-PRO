@@ -28,7 +28,7 @@ function getTier(checkoutId) {
   return null;
 }
 
-async function getOrCreateUser(admin, email, name) {
+async function getOrCreateUser(admin, email, name, provider) {
   const { data: p, error: pe } = await admin.from('profiles').select('id').eq('email',email).maybeSingle();
   if (pe) throw pe;
   if (p?.id) return p.id;
@@ -42,7 +42,7 @@ async function getOrCreateUser(admin, email, name) {
   }
   const { data, error } = await admin.auth.admin.createUser({
     email, email_confirm: true,
-    user_metadata: { name: name || email.split('@')[0], source: 'wiapy', auth_method: 'email_otp' },
+    user_metadata: { name: name || email.split('@')[0], source: provider, auth_method: 'email_otp' },
   });
   if (error) {
     if (!/already|registered|exists/i.test(error.message || '')) throw error;
@@ -103,6 +103,10 @@ export default async function handler(request) {
   let tier;
   try { tier = getTier(checkoutId); } catch { return response({ok:false,error:'checkout_configuration_error'},503); }
   if (!tier) return response({ok:true,ignored:'other_checkout'});
+  return processPurchase(body, { checkoutId, tier, purchaseEmails, provider: 'wiapy' });
+}
+
+export async function processPurchase(body, { checkoutId, tier, purchaseEmails, provider }) {
   const payment = body?.payment || {};
   const paymentId = String(payment.id || '');
   const status = String(payment.status || '');
@@ -112,7 +116,7 @@ export default async function handler(request) {
   const phone = phoneDigits(body?.customer?.phone || body?.customer?.phone_number || body?.customer?.mobile || '');
   if (!paymentId) return response({ok:false,error:'missing_payment_id'},400);
   if (!['paid','refunded','chargedback'].includes(status)) return response({ok:true,ignored:'not_paid'});
-  if (!goodEmail(email)) return response({ok:false,error:'invalid_email'},400);
+  if ((status === 'paid' || provider === 'wiapy') && !goodEmail(email)) return response({ok:false,error:'invalid_email'},400);
   if (status === 'paid' && (!Number.isSafeInteger(amount) || amount <= 0)) return response({ok:false,error:'invalid_amount'},400);
   const admin = createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
   try {
@@ -125,7 +129,7 @@ export default async function handler(request) {
         console.warn('[wiapy] phone contact cleanup',contactError.code);
       return response({ok:true,action:'refund_checked',found:Boolean(data)});
     }
-    const userId = await getOrCreateUser(admin,email,name);
+    const userId = await getOrCreateUser(admin,email,name,provider);
     const applied = await updatePurchase(admin,{ paymentId, checkoutId, amount, email, name, tier, userId, status });
     if (applied === 'refunded') return response({ok:true,ignored:'previous_refund'});
     if (phone) {
@@ -138,7 +142,7 @@ export default async function handler(request) {
     const mail = purchaseEmails ? await sendPurchaseEmail(admin,paymentId,tier,name,email,userId) : 'disabled';
     return response({ok:true,action:'purchase_processed',tier,email_status:mail});
   } catch (error) {
-    console.error('Wiapy webhook failed:',String(error?.code || error?.message || 'server_error').slice(0,80));
+    console.error(`[${provider}] webhook processing failed`,String(error?.code || 'server_error').slice(0,80));
     return response({ok:false,error:'processing_failed'},500);
   }
 }

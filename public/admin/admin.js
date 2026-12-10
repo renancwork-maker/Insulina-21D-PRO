@@ -116,8 +116,37 @@ async function addManualCustomer(event){
  }catch(e){el('manual-result').textContent='Não foi possível cadastrar: '+e.message;alertUser(e.message);}
  finally{button.disabled=false;button.textContent='Liberar acesso e enviar instruções';}
 }
+async function setLegacyAccess(event){
+ event.preventDefault();
+ const email=el('legacy-email').value.trim().toLowerCase();
+ const mode=el('legacy-mode').value;
+ if(!email||!['legacy','protected'].includes(mode))return;
+ const enabled=mode==='legacy';
+ if(!confirm(enabled
+  ? `Ativar acesso sem código para ${email}? Qualquer pessoa que souber esse e-mail poderá abrir a versão simples.`
+  : `Voltar a exigir código por e-mail no acesso de ${email}?`))return;
+ const button=el('legacy-save'),result=el('legacy-result');
+ button.disabled=true;
+ result.textContent='Salvando modo de acesso…';
+ try{
+  const saved=await api('',{method:'POST',body:JSON.stringify({action:'set_legacy_access',email,enabled})});
+  result.textContent=saved.legacyAccess
+   ? `Modo legado ativado para ${saved.email}. Entre pela página inicial do app.`
+   : `Modo protegido ativado para ${saved.email}. O acesso simples por cookie foi desativado.`;
+ }catch(error){
+  const messages={
+   user_not_found:'E-mail não encontrado.',
+   purchase_required:'É preciso ter uma compra aprovada ou um acesso manual registrado.',
+   access_not_active:'Esta conta está com o acesso bloqueado.',
+   admin_account_protected:'Contas administrativas não podem usar esse modo.',
+   legacy_access_not_configured:'O controle de acesso legado está indisponível no Supabase.',
+  };
+  result.textContent=messages[error.message]||'Não foi possível salvar o modo de acesso.';
+ }finally{button.disabled=false;}
+}
 window.addEventListener('DOMContentLoaded',async()=>{
  el('manual-customer-form').onsubmit=addManualCustomer;
+ el('legacy-access-form').onsubmit=setLegacyAccess;
  el('app-activity-reload').onclick=loadAppActivity;el('fase2-reload').onclick=loadFase2;
  setInterval(()=>{if(S.token&&!el('dashboard').hidden&&document.visibilityState==='visible')loadAppActivity()},30000);
  el('login-form').onsubmit=login;el('logout').onclick=()=>logout();el('reload').onclick=()=>load();el('close-detail').onclick=()=>{el('detail').hidden=true;S.selected=null;};

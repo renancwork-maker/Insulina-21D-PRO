@@ -86,6 +86,34 @@ export default async function handler(request) {
       return answer({users:(data||[]).map(u=>({...u,appActivity:activityByUser.get(u.id)||null})),total:count||0,page,pageSize:50});
     }
     const body = await request.json().catch(()=>null);
+    if (body?.action === 'set_legacy_access') {
+      const email = normalize(body.email);
+      const enabled = body.enabled;
+      if (!validEmail(email)) return answer({error:'invalid_email'},400);
+      if (typeof enabled !== 'boolean') return answer({error:'invalid_access_mode'},400);
+      if (allowed.has(email)) return answer({error:'admin_account_protected'},403);
+
+      const {data:profile,error:profileError} = await supabase.from('profiles')
+        .select('id,active').eq('email',email).maybeSingle();
+      if (profileError) throw profileError;
+      if (!profile) return answer({error:'user_not_found'},404);
+      if (enabled) {
+        if (profile.active === false) return answer({error:'access_not_active'},409);
+        const {data:payments,error:paymentError} = await supabase.from('wiapy_transactions')
+          .select('tier').eq('user_id',profile.id).eq('status','paid').in('tier',['basic','premium']).limit(1);
+        if (paymentError) throw paymentError;
+        if (!payments?.length) return answer({error:'purchase_required'},409);
+      }
+
+      const legacy = supabase.from('clube_legacy_access');
+      const {error} = await (enabled
+        ? legacy.upsert({user_id:profile.id},{onConflict:'user_id',ignoreDuplicates:true})
+        : legacy.delete().eq('user_id',profile.id));
+      if (['42P01','PGRST205'].includes(error?.code)) return answer({error:'legacy_access_not_configured'},503);
+      if (error) throw error;
+      console.info('legacy access changed',JSON.stringify({admin:auth.user.id,userId:profile.id,enabled}));
+      return answer({ok:true,email,legacyAccess:enabled});
+    }
     // Cadastro manual exclusivo de administrador autenticado. Nunca expor service_role no navegador.
     if (body?.action === 'create_manual') {
       const email=normalize(body.email);
