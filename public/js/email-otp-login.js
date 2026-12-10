@@ -27,7 +27,7 @@
     <form id="cs-direct-form" novalidate>
       <label for="cs-direct-id">E-mail da compra</label>
       <input id="cs-direct-id" type="email" inputmode="email" autocomplete="username" required placeholder="Seu e-mail da compra" maxlength="254"/>
-      <div id="cs-code-row" hidden><label for="cs-code">Código recebido por e-mail</label><input id="cs-code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Código de acesso"></div><button id="cs-direct-submit" type="submit">Entrar no aplicativo</button><button id="cs-resend" type="button" hidden>Reenviar código</button><button id="cs-change" type="button" hidden>Alterar e-mail</button>
+      <div id="cs-code-row" hidden><aside class="otp-spam-notice" id="cs-spam-tip"><strong>Confira a pasta de spam!</strong><span>No Gmail, procure em <b>Spam</b>. No Hotmail ou Outlook, abra <b>Lixo Eletrônico</b> e procure pelo e-mail do Clube do Segredo.</span></aside><label for="cs-code">Código recebido por e-mail</label><input aria-describedby="cs-spam-tip" id="cs-code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Código de acesso"></div><button id="cs-direct-submit" type="submit">Entrar no aplicativo</button><button id="cs-resend" type="button" hidden>Reenviar código</button><button id="cs-change" type="button" hidden>Alterar e-mail</button>
     </form>
     <p id="cs-direct-msg" role="status" aria-live="polite"></p>
     <p class="cs-help">Não localizou sua compra? <a href="mailto:suporte@digitalco.site">Fale com o suporte</a>.</p>
@@ -59,7 +59,7 @@
     code.value='';
     codeRow.hidden=resend.hidden=change.hidden=false;
     code.focus();
-    showMessage(`Procure em ${identifier} pelo e-mail do Clube do Segredo (acesso@auth.digitalco.site). A mensagem pode levar alguns minutos. Confira também o Lixo Eletrônico ou Spam. Se o endereço estiver errado, toque em Alterar e-mail.`);
+    showMessage(`Procure em ${identifier} pelo e-mail do Clube do Segredo (acesso@auth.digitalco.site). A mensagem pode levar alguns minutos. Se o endereço estiver errado, toque em Alterar e-mail.`);
   }
   async function process(sendOnly=false){
     if(busy)return;const identifier=field.value.trim(),sb=window.__clubeSupabase;

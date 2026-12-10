@@ -1,4 +1,13 @@
 /* Shared surfaces, type and interaction states for the Clube. */
+.otp-spam-notice {
+  margin: 16px 0; padding: 16px; border: 2px solid #946118;
+  border-radius: 12px; background: #fff3d6; color: #49300c; text-align: left;
+}
+.otp-spam-notice strong {
+  display: block; margin-bottom: 6px; font-size: clamp(24px, 6vw, 32px); line-height: 1.15;
+}
+.otp-spam-notice span { display: block; font-size: 16px; line-height: 1.45; }
+.otp-spam-notice[hidden] { display: none; }
 :root {
   --cl-forest: #164838;
   --cl-pine: #246349;
