@@ -1,10 +1,30 @@
 (()=>{'use strict';
 const VSL='https://insulina21d.vercel.app/oferta';
-let dialog=null,seq=0,known=null;
+let dialog=null,seq=0,known=null,returnFocus=null;
 const seen=new Set();
 async function track(event){try{const simple=window.__clubeSimpleMode===true;const token=simple?null:(await window.__clubeSupabase?.auth?.getSession?.())?.data?.session?.access_token;await fetch("/api/vip-events",{method:"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},body:JSON.stringify({event}),keepalive:true});}catch{}}
 function view(root){const card=root?.querySelector(".p-vip-promo");if(!card||card.hidden||seen.has("offer_view"))return;const record=()=>{if(card.isConnected&&!card.hidden&&!seen.has("offer_view")){seen.add("offer_view");track("offer_view");}};if(window.IntersectionObserver){const io=new IntersectionObserver(entries=>{if(entries.some(x=>x.isIntersecting)){record();io.disconnect();}else if(!card.isConnected)io.disconnect();},{threshold:.2});io.observe(card);setTimeout(()=>io.disconnect(),120000);}else record();}
-function close(){seq++;dialog?.remove();dialog=null;}
+function close(){
+ seq++;
+ dialog?.remove();
+ dialog=null;
+ if(returnFocus?.isConnected)returnFocus.focus();
+ returnFocus=null;
+}
+function focusDialog(panel){
+ returnFocus=document.activeElement;
+ panel.tabIndex=-1;
+ panel.focus();
+ panel.addEventListener('keydown',event=>{
+  if(event.key==='Escape'){event.preventDefault();close();return;}
+  if(event.key!=='Tab')return;
+  const items=Array.from(panel.querySelectorAll('a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled)')).filter(item=>item.getClientRects().length);
+  if(!items.length){event.preventDefault();return;}
+  const first=items[0],last=items[items.length-1];
+  if(event.shiftKey&&(document.activeElement===first||document.activeElement===panel)){event.preventDefault();last.focus();}
+  else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
+ });
+}
 function button(parent,text,fn,secondary=false){const b=document.createElement('button');b.type='button';b.textContent=text;if(secondary)b.className='secondary';b.onclick=fn;parent.append(b);return b;}
 function p(parent,text){const e=document.createElement('p');e.textContent=text;parent.append(e);return e;}
 async function status(destination="support"){const simple=window.__clubeSimpleMode===true;const token=simple?null:(await window.__clubeSupabase?.auth?.getSession?.())?.data?.session?.access_token;const res=await fetch('/api/vip-support',{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({destination}),cache:'no-store'});if(!res.ok)throw Error('check');return res.json();}
@@ -33,7 +53,7 @@ function verifyVip(body,destination="support"){
  }catch{note.textContent='Não foi possível concluir. Confira a conexão e tente novamente.';}finally{busy=false;submit.disabled=retry.disabled=false;}};email.focus();
 }
 async function open(destination="support"){close();const current=++seq;const wrap=document.createElement('div');wrap.id='vip-support-overlay';wrap.style.cssText='position:fixed;inset:0;z-index:2147483500;background:#102e24bb;display:grid;place-items:center;padding:14px;overflow:auto';wrap.setAttribute('role','dialog');wrap.setAttribute('aria-modal','true');wrap.setAttribute('aria-label','Acompanhamento VIP');dialog=wrap;
- const panel=document.createElement('section');panel.className='protocol-ui vip-modal';panel.style.cssText='background:#fffdf5;border-radius:20px;padding:24px;width:min(100%,450px);max-height:90vh;overflow:auto;box-sizing:border-box;color:#173d2c';wrap.append(panel);document.body.append(wrap);const title=document.createElement('h1');title.textContent='Acompanhamento VIP';panel.append(title);const body=document.createElement('div');panel.append(body);p(body,'Consultando seu acesso…');button(panel,'Agora não · voltar ao app',close,true);
+ const panel=document.createElement('section');panel.className='protocol-ui vip-modal';panel.style.cssText='background:#fffdf5;border-radius:20px;padding:24px;width:min(100%,450px);max-height:90vh;overflow:auto;box-sizing:border-box;color:#173d2c';wrap.append(panel);document.body.append(wrap);const title=document.createElement('h1');title.textContent='Acompanhamento VIP';panel.append(title);const body=document.createElement('div');panel.append(body);p(body,'Consultando seu acesso…');button(panel,'Voltar ao aplicativo',close,true);focusDialog(panel);
  try{const data=await status(destination);if(current!==seq)return;known=data;update(document.getElementById('protocol-card'),data);body.replaceChildren();
  if(data.vip===true&&destination==='materials'){title.textContent='Biblioteca VIP';renderMaterials(body,data);return;}
  if(go(data,destination))return;
