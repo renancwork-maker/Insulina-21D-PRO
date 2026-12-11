@@ -12,8 +12,28 @@ const assets = new Map((await readFile('public/_redirects','utf8')).split(/\r?\n
   .filter(line=>line.startsWith('/fase-2/assets/')).map(line=>line.trim().split(/\s+/).slice(0,2)));
 const tmp = await mkdtemp(path.join(os.tmpdir(), 'clube-layout-'));
 const mime = { html:'text/html', css:'text/css', js:'text/javascript', png:'image/png', webp:'image/webp', json:'application/json' };
+const loginRequests=[];
 const server = createServer(async (req,res) => {
   const url = new URL(req.url,'http://localhost');
+  if(url.pathname==='/__layout/login'){
+    res.setHeader('Content-Type','text/html; charset=utf-8');
+    return res.end(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body>
+      <script>window.__clubeSupabase={auth:{setSession:async()=>({error:null})}}</script>
+      <script src="/js/email-otp-login.js"></script></body>`);
+  }
+  if(url.pathname==='/api/purchase-direct-login'&&req.method==='POST'){
+    let raw='';
+    for await(const chunk of req)raw+=chunk;
+    const request=JSON.parse(raw);
+    if(req.headers.referer?.includes('/__layout/login'))loginRequests.push(request.action);
+    if(request.action==='simple-status'){res.statusCode=401;return res.end('{}');}
+    res.setHeader('Content-Type','application/json');
+    if(request.action==='verify'){
+      res.statusCode=request.identifier==='test@example.com'&&request.code==='123456'?200:401;
+      return res.end(res.statusCode===200?'{"access_token":"mock","refresh_token":"mock"}':'{"error":"invalid_code"}');
+    }
+    return res.end(request.action==='direct'?'{"verification_required":true}':'{"ok":true}');
+  }
   if(url.pathname==='/__layout/day'){
     res.setHeader('Content-Type','text/html; charset=utf-8');
     return res.end('<html lang="pt-BR"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/css/protocol.css">'+(before?'':'<link rel="stylesheet" href="/fase-2/assets/clube-design.css">')+'<body><script src="/js/protocol-model.js"></script><script src="/__layout/sample.js"></script></body></html>');
@@ -25,6 +45,21 @@ const server = createServer(async (req,res) => {
     return res.end(script.replace(/\}\)\(\);\s*$/, `
       profile={age:40,weight_kg:72,height_cm:165,activity:'light',weekly_choices:{}};
       journey={start_date:M.dateNow(),ingredients_confirmed:true};
+      secure=true;
+      document.body.insertAdjacentHTML('beforeend','<div id="cs-direct-cover" hidden></div>');
+      window.__clubeUsuarioStore={getState:()=>({user:{id:'test-user'}})};
+      active=uid();
+      daySeen=M.dateNow();
+      window.__clubeSupabase={from(){
+        let update;
+        const query={update(value){update=value;return query},eq(){return query},select(){return query},
+          async single(){
+            window.mealWrites=(window.mealWrites||0)+1;
+            if(window.failMealSave)return {error:{code:'test_save_failed'}};
+            return {data:{...profile,...update}};
+          }};
+        return query;
+      }};
       dayView(1);
     })();`));
   }
@@ -64,6 +99,18 @@ try {
       socket.send(JSON.stringify({method,params,id}));
     });
   }
+  async function evaluate(expression){
+    const result=await call('Runtime.evaluate',{expression,returnByValue:true});
+    if(result.exceptionDetails)throw Error(result.exceptionDetails.exception?.description||expression);
+    return result.result.value;
+  }
+  async function waitFor(expression){
+    for(let attempt=0;attempt<30;attempt++){
+      if(await evaluate(expression))return;
+      await delay(100);
+    }
+    throw Error('Timed out: '+expression);
+  }
   const overflow=[];
   for(const route of ['/?privado=1','/materiais/receitas/receita-01.html','/admin/','/fase-2/','/recuperar-senha/','/privacidade/','/__layout/day']){
     await call('Page.navigate',{url:origin+route});
@@ -85,7 +132,41 @@ try {
         return navigated && document.querySelector('.p-calendar').open && document.querySelectorAll('[data-journey-day]').length===21;
       })()`});
       if(!result.value) throw Error('Daily navigation failed');
+      if(!before){
+        const firstMeal='document.querySelector("[data-meal]")';
+        const status='document.querySelector("[data-meal-status]").textContent';
+        const food='document.querySelector("[data-meal-items]").textContent';
+        const beforeFood=await evaluate(food);
+        if(await evaluate(firstMeal+'.querySelectorAll("optgroup option").length')!==3)throw Error('Expected three meal alternatives');
+        await evaluate(`(()=>{const field=${firstMeal};field.value='1';field.dispatchEvent(new Event('change'));return true})()`);
+        await waitFor('window.mealWrites===1 && '+status+'.includes("salva")');
+        if(await evaluate(food)===beforeFood)throw Error('Meal ingredients did not change');
+        await evaluate(`(()=>{window.failMealSave=true;const field=${firstMeal};field.value='2';field.dispatchEvent(new Event('change'));return true})()`);
+        await waitFor(status+'.includes("novamente") && '+firstMeal+'.value==="1"');
+        await evaluate(`document.querySelector('[data-journey-day="2"]').click()`);
+        await evaluate(`(()=>{const field=${firstMeal};field.value='3';field.dispatchEvent(new Event('change'));return true})()`);
+        await waitFor(status+'.includes("Prévia") && window.mealWrites===2');
+      }
     }
+  }
+  if(!before){
+    await call('Page.navigate',{url:origin+'/__layout/login?novo=1&email=test%40example.com'});
+    await waitFor('document.querySelector("#cs-direct-id")?.value==="test@example.com"');
+    await evaluate('document.querySelector("#cs-direct-form").requestSubmit()');
+    await waitFor('document.querySelector("#cs-code-row")?.hidden===false');
+    await call('Page.reload');
+    await waitFor('document.querySelector("#cs-code-row")?.hidden===false');
+    if(!await evaluate('document.querySelector("#cs-direct-id").value==="test@example.com" && document.querySelector("#cs-resend").disabled'))throw Error('OTP state was not restored');
+    await evaluate('document.querySelector("#cs-code").value="123456";document.querySelector("#cs-direct-form").requestSubmit()');
+    await waitFor('location.pathname==="/"');
+    if(loginRequests.join(',')!=='direct,send,verify')throw Error('Unexpected login calls: '+loginRequests.join(','));
+    await call('Page.navigate',{url:origin+'/__layout/login'});
+    await waitFor('document.querySelector("#cs-direct-id")?.value===""');
+    await evaluate('document.querySelector("#cs-existing-code").click()');
+    await waitFor('document.querySelector("#cs-code-row")?.hidden===false && !document.querySelector("#cs-direct-id").readOnly');
+    await evaluate('document.querySelector("#cs-direct-id").value="test@example.com";document.querySelector("#cs-code").value="123456";document.querySelector("#cs-direct-form").requestSubmit()');
+    await waitFor('location.pathname==="/"');
+    if(loginRequests.join(',')!=='direct,send,verify,verify')throw Error('Existing code sent a new request: '+loginRequests.join(','));
   }
   console.log(JSON.stringify({before,captures:tmp,overflow}));
   if(overflow.length&&!before)process.exitCode=1;

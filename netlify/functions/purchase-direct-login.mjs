@@ -31,10 +31,17 @@ export default async function handler(request){
  if(!input||input.length>254||!['send','verify','direct'].includes(action))return json({error:'invalid_identifier'},400);
  const email=input.toLowerCase();
  if(!validEmail(email))return json({error:'invalid_identifier'},400);
+ const whatsappOnly=process.env.LOGIN_OTP_CHANNEL==='whatsapp';
+ const whatsappEnabled=whatsappOnly||process.env.WHATSAPP_LOGIN_ENABLED==='true';
+ const whatsapp=action!=='direct'&&(whatsappOnly||body?.channel==='whatsapp');
+ if(whatsapp&&!whatsappEnabled)return json({error:'channel_unavailable'},400);
+ const sendResponse=()=>json(whatsappEnabled?{
+  ok:true,whatsapp_enabled:true,whatsapp_only:whatsappOnly,channel:whatsapp?'whatsapp':'email',
+ }:{ok:true});
  const opts={auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}};
  const admin=createClient(SUPABASE_URL,SUPABASE_SERVICE_ROLE_KEY,opts),auth=createClient(SUPABASE_URL,publicKey,opts);
  // Same response on send for absent purchases to avoid account enumeration.
- const absent=()=>action==='send'?json({ok:true}):json({error:action==='direct'?'purchase_not_found':'invalid_code'},401);
+ const absent=()=>action==='send'?sendResponse():json({error:action==='direct'?'purchase_not_found':'invalid_code'},401);
  try{
   const {data:matched,error:matchError}=await admin.from('profiles').select('id').eq('email',email).maybeSingle();if(matchError)throw matchError;const id=matched?.id;
   if(!id)return absent();
@@ -58,15 +65,25 @@ export default async function handler(request){
    }
    const headers=new Headers({'Cache-Control':'no-store','Set-Cookie':simpleCookie(simpleToken(SUPABASE_SERVICE_ROLE_KEY,id),2592000)});headers.append('Set-Cookie',accountCookie(SUPABASE_SERVICE_ROLE_KEY,id,'account'));return Response.json({ok:true},{headers});
   }
+  let phone;
+  if(whatsapp){
+   const {data,error}=await admin.auth.admin.getUserById(id);
+   if(error)throw error;
+   const number=String(data?.user?.phone||'').replace(/^\+/,'');
+   if(data?.user?.id!==id||!data.user.phone_confirmed_at||!/^[1-9]\d{7,14}$/.test(number))return absent();
+   phone='+'+number;
+  }
   if(action==='send'){
-   const {error}=await auth.auth.signInWithOtp({email:p.email,options:{shouldCreateUser:false}});
+   const destination=phone?{phone,options:{channel:'whatsapp',shouldCreateUser:false}}:{email:p.email,options:{shouldCreateUser:false}};
+   const {error}=await auth.auth.signInWithOtp(destination);
+   if(phone&&error&&error.status!==429)throw error;
    if(error&&![429,400].includes(error.status))throw error;
-   return json({ok:true});
+   return sendResponse();
   }
   const token=String(body?.code||'').trim();if(!/^\d{6,10}$/.test(token))return json({error:'invalid_code'},401);
-  const {data,error}=await auth.auth.verifyOtp({email:p.email,token,type:'email'});
+  const {data,error}=await auth.auth.verifyOtp(phone?{phone,token,type:'sms'}:{email:p.email,token,type:'email'});
   if(error||!data?.session||data.user?.id!==id)return json({error:'invalid_code'},401);
-  // Token is issued by Supabase after successful proof of email ownership.
+  // Only a Supabase session for the account matched to the purchase is accepted.
   const sid=JSON.parse(Buffer.from(data.session.access_token.split('.')[1],'base64url').toString()).session_id;
   if(!/^[0-9a-f-]{36}$/i.test(sid||''))throw Error('missing_session_id');
   const {error:se}=await admin.from('clube_verified_sessions').insert({session_id:sid,user_id:id});if(se)throw se;

@@ -49,7 +49,16 @@ function verifyVip(body,destination="support"){
  form.onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;submit.disabled=retry.disabled=true;note.textContent='';try{
  const res=await fetch('/api/purchase-direct-login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:sent?'verify':'send',identifier:email.value.trim(),...(sent?{code:code.value.trim()}:{})}),cache:'no-store'});
  if(!res.ok){note.textContent=sent?'Código incorreto, expirado ou indisponível. Confira e tente novamente.':'Não foi possível enviar o código. Tente novamente.';return;}
- if(!sent){sent=true;spamTip.hidden=false;code.hidden=false;code.required=true;retry.hidden=false;email.readOnly=true;submit.textContent='Confirmar e continuar';note.textContent='Se a compra for localizada, o código chegará ao e-mail.';code.focus();return;}
+ if(!sent){
+  const delivery=await res.json();
+  const whatsapp=delivery.channel==='whatsapp';
+  const label=whatsapp?'Código recebido no WhatsApp':'Código recebido por e-mail';
+  code.placeholder=label;code.setAttribute('aria-label',label);
+  if(whatsapp)code.removeAttribute('aria-describedby');else code.setAttribute('aria-describedby','vip-spam-tip');
+  sent=true;spamTip.hidden=whatsapp;code.hidden=false;code.required=true;retry.hidden=false;email.readOnly=true;submit.textContent='Confirmar e continuar';
+  note.textContent=whatsapp?'Se a conta tiver um número confirmado, o código chegará no WhatsApp desse número.':'Se a compra for localizada, o código chegará ao e-mail.';
+  code.focus();return;
+ }
  const d=await status(destination);known=d;update(document.getElementById('protocol-card'),d);if(d.vip===true&&destination==='materials'){renderMaterials(body,d);return;}if(go(d,destination))return;if(d.vip===true&&destination==='community'){note.textContent='O convite da comunidade ainda não está disponível. Fale com o suporte VIP.';return;}
  note.textContent='O VIP não foi confirmado para este acesso. Use o mesmo e-mail com que entrou no app e comprou o VIP.';
  }catch{note.textContent='Não foi possível concluir. Confira a conexão e tente novamente.';}finally{busy=false;submit.disabled=retry.disabled=false;}};email.focus();
