@@ -133,6 +133,12 @@ try {
       })()`});
       if(!result.value) throw Error('Daily navigation failed');
       if(!before){
+        if(await evaluate('document.querySelector("#day-food").open'))throw Error('Optional meals should start collapsed');
+        await evaluate('document.querySelector("#p-secret").click()');
+        await waitFor('document.querySelector("#protocol-title").textContent.includes("Chás e bebidas") && !!document.querySelector("#protocol-card ol")');
+        await evaluate('document.querySelector("#p-secret-back").click()');
+        await evaluate(`document.querySelector('[data-section="day-food"]').click()`);
+        await waitFor('document.querySelector("#day-food").open && document.activeElement===document.querySelector("#day-food > summary")');
         const firstMeal='document.querySelector("[data-meal]")';
         const status='document.querySelector("[data-meal-status]").textContent';
         const food='document.querySelector("[data-meal-items]").textContent';
