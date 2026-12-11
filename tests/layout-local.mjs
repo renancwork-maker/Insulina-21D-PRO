@@ -135,7 +135,8 @@ try {
       if(!before){
         if(await evaluate('document.querySelector("#day-food").open'))throw Error('Optional meals should start collapsed');
         await evaluate('document.querySelector("#p-secret").click()');
-        await waitFor('document.querySelector("#protocol-title").textContent.includes("Chás e bebidas") && !!document.querySelector("#protocol-card ol")');
+        await waitFor('document.querySelector("#protocol-title").textContent==="Três receitas originais" && document.querySelectorAll("#protocol-card .p-secret ol").length===3');
+        if(await evaluate('/hibisco|Cuidados importantes|opcional/i.test(document.querySelector("#protocol-card").textContent)'))throw Error('Unexpected text in the original recipes');
         await evaluate('document.querySelector("#p-secret-back").click()');
         await evaluate(`document.querySelector('[data-section="day-food"]').click()`);
         await waitFor('document.querySelector("#day-food").open && document.activeElement===document.querySelector("#day-food > summary")');
