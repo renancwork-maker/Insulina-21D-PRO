@@ -33,7 +33,7 @@ export default async function handler(request){
   if(pe)throw pe;
   if(!paid?.some(x=>x.tier==='premium'&&x.status==='paid'))return json({...offer,verification_required:!verified});
   if(!verified)return json({...offer,vip_pending:true,verification_required:true});
-  // Only after email ownership verification and a real approved premium payment.
+  // Require a verified account and a real approved premium payment.
   if(destination==='materials'){
    const {data:profile,error:profileError}=await admin.from('profiles').select('plan,active').eq('id',userId).maybeSingle();
    if(profileError)throw profileError;

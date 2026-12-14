@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import {randomUUID} from 'node:crypto';
 import {getAppUrl,sendResendEmail} from './access-email.mjs';
 import {buildAccessInstructionsEmail} from './email-templates.mjs';
+import {normalizePhone} from './lib/whatsapp-login.mjs';
 
 const answer = (json, status=200) => Response.json(json, { status, headers: {'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'} });
 const validUUID = s => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s || '');
@@ -86,6 +87,27 @@ export default async function handler(request) {
       return answer({users:(data||[]).map(u=>({...u,appActivity:activityByUser.get(u.id)||null})),total:count||0,page,pageSize:50});
     }
     const body = await request.json().catch(()=>null);
+    if (body?.action === 'link_whatsapp') {
+      const email = normalize(body.email);
+      const phone = normalizePhone(body.phone);
+      if (!validEmail(email) || !phone) return answer({error:'invalid_contact'},400);
+      if (allowed.has(email)) return answer({error:'admin_account_protected'},403);
+      const {data:profile,error:profileError} = await supabase.from('profiles').select('id,active').eq('email',email).maybeSingle();
+      if (profileError) throw profileError;
+      if (!profile) return answer({error:'user_not_found'},404);
+      if (profile.active === false) return answer({error:'access_not_active'},409);
+      const {data,error} = await supabase.auth.admin.getUserById(profile.id);
+      if (error) throw error;
+      if (normalize(data?.user?.email) !== email) return answer({error:'account_conflict'},409);
+      const existing = String(data.user.phone || '').replace(/^\+/,'');
+      if (existing === phone.slice(1)) return answer({ok:true});
+      if (existing) return answer({error:'phone_already_linked'},409);
+      const {error:updateError} = await supabase.auth.admin.updateUserById(profile.id,{phone,phone_confirm:false});
+      if (updateError?.code === 'phone_exists' || /phone.*already.*registered/i.test(updateError?.message || '')) return answer({error:'phone_in_use'},409);
+      if (updateError) throw updateError;
+      console.info('customer whatsapp linked',JSON.stringify({admin:auth.user.id,userId:profile.id}));
+      return answer({ok:true});
+    }
     if (body?.action === 'set_legacy_access') {
       const email = normalize(body.email);
       const enabled = body.enabled;
@@ -131,7 +153,7 @@ export default async function handler(request) {
       if(!user) {
         const {data:createdAuth,error:createError}=await supabase.auth.admin.createUser({
           email, email_confirm:true,
-          user_metadata:{source:'admin_manual',auth_method:'email_otp'},
+          user_metadata:{source:'admin_manual'},
         });
         if(createError){
           // Caso outro processo tenha criado a conta, localizar sem sobrescrevê-la.

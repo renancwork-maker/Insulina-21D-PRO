@@ -8,7 +8,7 @@ let paid=true,checkedId;
 globalThis.mock=()=>({from(){const q={select(){return q},eq(k,v){if(k==='user_id')checkedId=v;return q},gt(k,v){assert.equal(k,'amount_cents');assert.equal(v,0);return q},limit(){return Promise.resolve({data:paid?[{tier:'premium',status:'paid'}]:[],error:null})}};return q;}});
 const code=(await readFile(new URL('../netlify/functions/vip-support.mjs',import.meta.url),'utf8')).replace("import { createClient } from '@supabase/supabase-js';",'const createClient=globalThis.mock;').replace('./lib/vip-materials.mjs',new URL('../netlify/functions/lib/vip-materials.mjs',import.meta.url).href).replace('./lib/vip-sessions.mjs',new URL('../netlify/functions/lib/vip-sessions.mjs',import.meta.url).href);
 const {default:handler}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
-function simple(id){const payload=`${Date.now()+60000}.${actorKey(secret,id)}`;return `clube_simple_access=${payload}.${createHmac('sha256',secret).update('clube-simple-v1:'+payload).digest('hex')}`}
+function simple(id){const payload=`${Date.now()+60000}.${actorKey(secret,id)}`;return `clube_simple_access=${payload}.${createHmac('sha256',secret).update('clube-simple-whatsapp:'+payload).digest('hex')}`}
 const account=(id,kind)=>accountCookie(secret,id,kind).split(';')[0];
 const req=async cookie=>(await handler(new Request('https://mock.invalid/api/vip-support',{method:'POST',headers:{cookie}}))).json();
 const base=simple(id)+'; '+account(id,'account');
@@ -18,4 +18,4 @@ r=await req(base+'; '+account(other,'proof'));assert.equal(r.whatsapp,undefined)
 r=await req(base+'; '+account(id,'proof')+'x');assert.equal(r.whatsapp,undefined);
 r=await req(account(id,'proof'));assert.equal(r.whatsapp,undefined);
 paid=false;r=await req(base+'; '+account(id,'proof'));assert.equal(r.whatsapp,undefined);
-console.log('OK: VIP simples com prova de e-mail vinculada à conta, revalidação de pagamento, bloqueio de troca de conta, cookie adulterado e ausência de sessão.');
+console.log('OK: VIP simples com prova do celular vinculada à conta, revalidação de pagamento, bloqueio de troca de conta, cookie adulterado e ausência de sessão.');

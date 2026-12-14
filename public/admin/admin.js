@@ -123,8 +123,8 @@ async function setLegacyAccess(event){
  if(!email||!['legacy','protected'].includes(mode))return;
  const enabled=mode==='legacy';
  if(!confirm(enabled
-  ? `Ativar acesso sem código para ${email}? Qualquer pessoa que souber esse e-mail poderá abrir a versão simples.`
-  : `Voltar a exigir código por e-mail no acesso de ${email}?`))return;
+  ? `Ativar a versão simples no próximo acesso por WhatsApp de ${email}?`
+  : `Ativar a versão com conta para ${email}?`))return;
  const button=el('legacy-save'),result=el('legacy-result');
  button.disabled=true;
  result.textContent='Salvando modo de acesso…';
@@ -144,9 +144,24 @@ async function setLegacyAccess(event){
   result.textContent=messages[error.message]||'Não foi possível salvar o modo de acesso.';
  }finally{button.disabled=false;}
 }
+async function linkWhatsApp(event){
+ event.preventDefault();
+ const button=el('whatsapp-save'),result=el('whatsapp-result');
+ button.disabled=true;
+ result.textContent='Vinculando celular…';
+ try{
+  await api('',{method:'POST',body:JSON.stringify({action:'link_whatsapp',email:el('whatsapp-email').value.trim(),phone:el('whatsapp-phone').value.trim()})});
+  result.textContent='Celular vinculado. A cliente já pode solicitar o código no aplicativo.';
+  event.target.reset();
+ }catch(error){
+  const messages={invalid_contact:'Confira o e-mail e o celular com DDD.',user_not_found:'Compra não localizada por esse e-mail.',admin_account_protected:'Use este formulário para contas de clientes.',access_not_active:'Acesso bloqueado.',phone_in_use:'Este celular já está vinculado a outra conta.',phone_already_linked:'Esta conta já tem um celular vinculado.'};
+  result.textContent=messages[error.message]||'Não foi possível vincular o celular. Tente novamente.';
+ }finally{button.disabled=false;}
+}
 window.addEventListener('DOMContentLoaded',async()=>{
  el('manual-customer-form').onsubmit=addManualCustomer;
  el('legacy-access-form').onsubmit=setLegacyAccess;
+ el('whatsapp-access-form').onsubmit=linkWhatsApp;
  el('app-activity-reload').onclick=loadAppActivity;el('fase2-reload').onclick=loadFase2;
  setInterval(()=>{if(S.token&&!el('dashboard').hidden&&document.visibilityState==='visible')loadAppActivity()},30000);
  el('login-form').onsubmit=login;el('logout').onclick=()=>logout();el('reload').onclick=()=>load();el('close-detail').onclick=()=>{el('detail').hidden=true;S.selected=null;};

@@ -5,7 +5,7 @@ const adminId='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',id='bbbbbbbb-bbbb-bbbb-bbbb
 let identity='admin@example.com',users=[],calls=[],messages=[],profile=null,mailFail=false,paymentStatus='paid';
 globalThis.mockMail=async args=>{if(mailFail)throw Error('mock failure');messages.push(args);};
 globalThis.mockClient=()=>({auth:{getUser:async()=>({data:{user:{id:adminId,email:identity,email_confirmed_at:'now'}}}),admin:{listUsers:async()=>({data:{users}}),createUser:async({email})=>{const user={id,email};users.push(user);return {data:{user}};}}},from(table){assert.equal(table,'profiles');const q={select(){return q},eq(){return q},async maybeSingle(){return {data:profile}},async single(){return {data:profile}}};return q;},async rpc(name,args){calls.push({name,args});if(name==='wiapy_apply_payment'){if(paymentStatus==='paid')profile={id,email:args.p_email,name:'Cliente',plan:profile?.plan==='premium'?'premium':args.p_tier,active:true};return {data:paymentStatus};}if(name==='clube_admin_set_premium'){profile.plan='premium';return {data:null};}throw Error(name);}});
-let source=readFileSync(new URL('../netlify/functions/admin-users.mjs',import.meta.url),'utf8').replace("import { createClient } from '@supabase/supabase-js';",'const createClient=globalThis.mockClient;').replace("import {getAppUrl,sendResendEmail} from './access-email.mjs';","const getAppUrl=()=> 'https://app.digitalco.site';const sendResendEmail=globalThis.mockMail;").replace("import {buildAccessInstructionsEmail} from './email-templates.mjs';",'const buildAccessInstructionsEmail=globalThis.mockTemplate;');
+let source=readFileSync(new URL('../netlify/functions/admin-users.mjs',import.meta.url),'utf8').replace("import { createClient } from '@supabase/supabase-js';",'const createClient=(...args)=>globalThis.mockClient(...args);').replace("import {getAppUrl,sendResendEmail} from './access-email.mjs';","const getAppUrl=()=> 'https://app.digitalco.site';const sendResendEmail=globalThis.mockMail;").replace("import {buildAccessInstructionsEmail} from './email-templates.mjs';",'const buildAccessInstructionsEmail=globalThis.mockTemplate;').replace('./lib/whatsapp-login.mjs',new URL('../netlify/functions/lib/whatsapp-login.mjs',import.meta.url).href);
 globalThis.mockTemplate=buildAccessInstructionsEmail;
 Object.assign(process.env,{SUPABASE_URL:'https://mock.invalid',SUPABASE_SERVICE_ROLE_KEY:'test',ADMIN_EMAILS:'admin@example.com'});
 const {default:handler}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
@@ -16,4 +16,22 @@ await run();assert.equal(calls[0].args.p_payment_id,calls[1].args.p_payment_id);
 await run('premium');assert.equal(profile.plan,'premium');await run();assert.equal(profile.plan,'premium');
 mailFail=true;r=await run();assert.equal(r.status,200);assert.equal((await r.json()).emailSent,false);
 paymentStatus='refunded';let count=messages.length;r=await run();assert.equal(r.status,409);assert.equal(messages.length,count);
+const createMock=globalThis.mockClient;
+globalThis.mockClient=()=>{
+ const client=createMock();
+ client.auth.admin.getUserById=async userId=>({data:{user:users.find(user=>user.id===userId)}});
+ client.auth.admin.updateUserById=async(userId,attributes)=>{
+  assert.equal(attributes.phone_confirm,false);
+  users.find(user=>user.id===userId).phone=attributes.phone;
+  return {error:null};
+ };
+ return client;
+};
+const link=(phone,email='client@example.com')=>handler(new Request('https://mock.invalid/api/admin-users',{method:'POST',headers:{Authorization:'Bearer test','Content-Type':'application/json'},body:JSON.stringify({action:'link_whatsapp',email,phone})}));
+assert.equal((await link('(11) 91234-5678','admin@example.com')).status,403);
+assert.equal((await link('123')).status,400);
+assert.equal((await link('(11) 91234-5678')).status,200);
+assert.equal(users[0].phone,'+5511912345678');
+assert.equal((await link('+55 11 91234-5678')).status,200);
+assert.equal((await link('(11) 98765-4321')).status,409);
 console.log('OK: administração autenticada, criação, RPC idempotente, zero centavos, VIP preservado, e-mail corrigido, estorno e falha de envio.');

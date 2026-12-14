@@ -15,11 +15,11 @@ assert.ok(routes.indexOf('/app/*')<routes.indexOf('/*   /index.html'));
 assert.ok(!read('public/js/index-app-dia1a21-v3.js').includes('basename:"/app"'));
 assert.ok(read('public/js/email-otp-login.js').includes("location.assign('/acesso-simples.html'"));
 assert.equal(JSON.parse(read('public/manifest.webmanifest')).start_url,'/?origem=instalado');
-for(const fn of [buildEmail,buildNoLoginReminderEmail]){const mail=fn({name:'Teste',email:'teste@example.com',appUrl:'https://exemplo.invalid/app'});assert.ok(mail.html.includes('href="https://exemplo.invalid/"'));assert.ok(mail.text.includes('Aplicativo: https://exemplo.invalid/'));}
+for(const fn of [buildEmail,buildNoLoginReminderEmail]){const mail=fn({name:'Teste',email:'teste@example.com',appUrl:'https://exemplo.invalid/app'});assert.ok(mail.html.includes('href="https://exemplo.invalid/"'));assert.ok(mail.text.includes('Entrar no aplicativo:\nhttps://exemplo.invalid/'));}
 const purchase=buildEmail({name:'Teste',email:'teste+vip@example.com',appUrl:'https://exemplo.invalid/',tier:'premium'});
-assert.match(purchase.html,/href="https:\/\/exemplo\.invalid\/\?privado=1&amp;email=teste%2Bvip%40example\.com"/);
-assert.match(purchase.text,/mensagem separada/);
-assert.match(purchase.html,/Confirmar código/);
+assert.doesNotMatch(purchase.html,/[?&]email=|teste\+vip@example\.com/);
+assert.match(purchase.text,/código recebido/);
+assert.match(purchase.html,/Confira o WhatsApp/);
 assert.match(purchase.html,/Abrir biblioteca VIP/);
 const otpTemplate=read('supabase/templates/magic-link.html');
 assert.equal(otpTemplate.match(/{{ \.Token }}/g)?.length,1);

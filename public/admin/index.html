@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#0d2621"><title>Administração | Clube do Segredo</title><link rel="stylesheet" href="/admin/admin.css"><script src="/js/config.js"></script><script src="/admin/admin.js?v=fase2-v7" defer></script><link rel="stylesheet" href="/fase-2/assets/clube-design.css"></head>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#0d2621"><title>Administração | Clube do Segredo</title><link rel="stylesheet" href="/admin/admin.css"><script src="/js/config.js"></script><script src="/admin/admin.js?v=whatsapp" defer></script><link rel="stylesheet" href="/fase-2/assets/clube-design.css"></head>
 <body><header class="header"><div class="brand"><div class="brand-icon">✦</div><div><strong>Clube do Segredo</strong><small>Painel administrativo</small></div></div><div id="account" class="account" hidden><span id="admin-email"></span><button id="logout" class="outline">Sair</button></div></header>
 <main class="wrap"><div id="alert" class="alert" role="alert" hidden></div>
 <section id="login-view" class="login-box"><div class="eyebrow">ÁREA RESTRITA</div><h1>Acesso à administração</h1><p>Entre com uma conta administrativa autorizada no Supabase. As senhas dos compradores não são exibidas por segurança.</p><form id="login-form"><label for="email">E-mail do administrador</label><input id="email" type="email" autocomplete="username" required placeholder="voce@dominio.com"><label for="password">Senha do administrador</label><input id="password" type="password" autocomplete="current-password" required><button class="primary" type="submit" id="login-button">Entrar no painel</button></form><small>Seu e-mail também deve estar na variável <code>ADMIN_EMAILS</code> da Netlify.</small></section>
@@ -41,9 +41,21 @@
   <p class="manual-note" id="manual-result" role="status" aria-live="polite"></p>
   <small>Somente administradores autorizados podem usar esta função. O cadastro manual gera um registro interno de R$ 0,00 no Supabase, sem cobrança na Wiapy. Liberar o Básico não remove o VIP existente.</small>
 </section>
+<section class="manual-customer" aria-labelledby="whatsapp-access-heading">
+  <h2 id="whatsapp-access-heading">Vincular celular para acesso por WhatsApp</h2>
+  <p>Localize a compra pelo e-mail e confirme com a cliente que o número é dela antes de vinculá-lo. A cliente verifica o número quando entra com o código recebido no WhatsApp.</p>
+  <form id="whatsapp-access-form">
+    <div class="manual-fields">
+      <div><label for="whatsapp-email">E-mail da compra</label><input id="whatsapp-email" type="email" required maxlength="254"></div>
+      <div><label for="whatsapp-phone">Celular com DDD</label><input id="whatsapp-phone" type="tel" autocomplete="off" required maxlength="32" placeholder="(11) 91234-5678"></div>
+    </div>
+    <button type="submit" class="primary" id="whatsapp-save">Vincular celular</button>
+  </form>
+  <p class="manual-note" id="whatsapp-result" role="status" aria-live="polite"></p>
+</section>
 <section class="manual-customer" aria-labelledby="legacy-access-heading">
-  <h2 id="legacy-access-heading">Acesso legado por e-mail</h2>
-  <p>Ao ativar o modo legado, quem souber o e-mail da compra pode abrir a versão simples sem código. O navegador usa cookies para manter esse acesso.</p>
+  <h2 id="legacy-access-heading">Modo de acesso</h2>
+  <p>O modo legado mantém a versão simples no navegador depois que a cliente confirma o código no WhatsApp.</p>
   <form id="legacy-access-form">
     <div class="manual-fields">
       <div><label for="legacy-email">E-mail da compra</label>
@@ -51,8 +63,8 @@
       <div><label for="legacy-mode">Modo de acesso</label>
         <select id="legacy-mode" required>
           <option value="">Selecione</option>
-          <option value="legacy">Legado (e-mail e cookies)</option>
-          <option value="protected">Protegido (código por e-mail)</option>
+          <option value="legacy">Legado (versão simples)</option>
+          <option value="protected">Protegido (versão com conta)</option>
         </select></div>
     </div>
     <button type="submit" class="primary" id="legacy-save">Salvar modo de acesso</button>

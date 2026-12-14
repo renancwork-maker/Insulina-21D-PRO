@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { buildEmail } from './email-templates.mjs';
 import { isPhase2Event } from './lib/fase2.mjs';
 import { processPhase2 } from './lib/fase2-payment.mjs';
+import { normalizePhone } from './lib/whatsapp-login.mjs';
 
 const response = (payload, status = 200) => Response.json(payload, { status, headers: { 'Cache-Control': 'no-store' } });
 const secureEqual = (a, b) => {
@@ -11,8 +12,7 @@ const secureEqual = (a, b) => {
 };
 const ids = raw => new Set(String(raw || '').split(',').map(x => x.trim()).filter(Boolean));
 const goodEmail = email => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254;
-function phoneDigits(raw) {
-  const text = typeof raw === 'object' && raw ? String(raw.number || raw.phone || raw.value || '') : String(raw || '');
+function phoneDigits(text) {
   let number = text.replace(/\D/g, '');
   if (number.startsWith('55') && [12,13].includes(number.length)) number = number.slice(2);
   return [10,11].includes(number.length) ? number : null;
@@ -28,7 +28,7 @@ function getTier(checkoutId) {
   return null;
 }
 
-async function getOrCreateUser(admin, email, name, provider) {
+async function getOrCreateUser(admin, email, name, provider, phone) {
   const { data: p, error: pe } = await admin.from('profiles').select('id').eq('email',email).maybeSingle();
   if (pe) throw pe;
   if (p?.id) return p.id;
@@ -40,10 +40,16 @@ async function getOrCreateUser(admin, email, name, provider) {
     if (existing) return existing.id;
     if ((data?.users?.length || 0) < 1000) break;
   }
-  const { data, error } = await admin.auth.admin.createUser({
+  const attributes = {
     email, email_confirm: true,
-    user_metadata: { name: name || email.split('@')[0], source: provider, auth_method: 'email_otp' },
-  });
+    user_metadata: { name: name || email.split('@')[0], source: provider },
+  };
+  let result = await admin.auth.admin.createUser(phone ? {...attributes,phone,phone_confirm:false} : attributes);
+  // A shared or reassigned number must not move a purchase to another account.
+  if (phone && (result.error?.code === 'phone_exists' || /phone.*already.*registered/i.test(result.error?.message || ''))) {
+    result = await admin.auth.admin.createUser(attributes);
+  }
+  const {data,error} = result;
   if (error) {
     if (!/already|registered|exists/i.test(error.message || '')) throw error;
     const { data: p2, error: e2 } = await admin.from('profiles').select('id').eq('email',email).maybeSingle();
@@ -113,7 +119,9 @@ export async function processPurchase(body, { checkoutId, tier, purchaseEmails, 
   const amount = Number(payment.amount);
   const email = String(body?.customer?.email || '').trim().toLowerCase();
   const name = String(body?.customer?.name || '').trim().slice(0,150);
-  const phone = phoneDigits(body?.customer?.phone || body?.customer?.phone_number || body?.customer?.mobile || '');
+  const contact = body?.customer?.phone || body?.customer?.phone_number || body?.customer?.mobile;
+  const phoneText = String(typeof contact === 'object' && contact ? contact.number || contact.phone || contact.value || '' : contact || '');
+  const phone = phoneDigits(phoneText);
   if (!paymentId) return response({ok:false,error:'missing_payment_id'},400);
   if (!['paid','refunded','chargedback'].includes(status)) return response({ok:true,ignored:'not_paid'});
   if ((status === 'paid' || provider === 'wiapy') && !goodEmail(email)) return response({ok:false,error:'invalid_email'},400);
@@ -129,7 +137,7 @@ export async function processPurchase(body, { checkoutId, tier, purchaseEmails, 
         console.warn('[wiapy] phone contact cleanup',contactError.code);
       return response({ok:true,action:'refund_checked',found:Boolean(data)});
     }
-    const userId = await getOrCreateUser(admin,email,name,provider);
+    const userId = await getOrCreateUser(admin,email,name,provider,normalizePhone(phoneText));
     const applied = await updatePurchase(admin,{ paymentId, checkoutId, amount, email, name, tier, userId, status });
     if (applied === 'refunded') return response({ok:true,ignored:'previous_refund'});
     if (phone) {

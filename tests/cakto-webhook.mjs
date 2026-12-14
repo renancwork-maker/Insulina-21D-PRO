@@ -11,10 +11,21 @@ Object.assign(process.env, {
 });
 const purchases = [];
 const refunds = [];
+const newUsers = [];
+const contacts = [];
+let existingProfile = true;
+let phoneInUse = false;
 globalThis.fetch = async (url, options) => {
   const { hostname, pathname } = new URL(url);
   assert.equal(hostname, 'mock.invalid');
-  if (pathname.endsWith('/profiles')) return Response.json([{ id: 'test-user' }]);
+  if (pathname.endsWith('/profiles')) return Response.json(existingProfile ? [{ id: 'test-user' }] : []);
+  if (pathname.endsWith('/auth/v1/admin/users')) {
+    if (options.method === 'GET') return Response.json({users:[]});
+    const user=JSON.parse(options.body);
+    newUsers.push(user);
+    if (phoneInUse && user.phone) return Response.json({code:'phone_exists',message:'Phone number already registered by another user'},{status:422});
+    return Response.json({id:'new-user',email:user.email});
+  }
   if (pathname.endsWith('/wiapy_apply_payment')) {
     purchases.push(JSON.parse(options.body));
     return Response.json('paid');
@@ -24,7 +35,8 @@ globalThis.fetch = async (url, options) => {
     return Response.json(true);
   }
   if (pathname.endsWith('/clube_vip_attribute')) return Response.json(true);
-  if (pathname.endsWith('/wiapy_purchase_contacts') && options.method === 'DELETE') {
+  if (pathname.endsWith('/wiapy_purchase_contacts')) {
+    if (options.method === 'POST') contacts.push(JSON.parse(options.body));
     return new Response(null, { status: 204 });
   }
   throw Error('Unexpected request: ' + pathname);
@@ -56,4 +68,18 @@ assert.equal((await send({ ...approved, data: { ...order, id: 'order-vip', produ
 assert.equal(purchases[2].p_tier, 'premium');
 assert.equal((await send({ secret, event: 'refund', data: { id: order.id, product: order.product } })).status, 200);
 assert.deepEqual(refunds, [{ p_payment_id: 'cakto-order-1' }]);
+const withPhone={...approved,data:{...order,id:'order-phone',customer:{email:'customer@example.com',phone:'(11) 91234-5678'}}};
+assert.equal((await send(withPhone)).status,200);
+assert.equal(newUsers.length,0);
+assert.equal(purchases.at(-1).p_user_id,'test-user');
+existingProfile=false;
+assert.equal((await send(withPhone)).status,200);
+assert.equal(newUsers[0].phone,'+5511912345678');
+assert.equal(newUsers[0].phone_confirm,false);
+assert.equal(purchases.at(-1).p_user_id,'new-user');
+assert.equal(contacts.at(-1).phone_digits,'11912345678');
+phoneInUse=true;
+assert.equal((await send({...withPhone,data:{...withPhone.data,id:'duplicate-phone'}})).status,200);
+assert.equal(newUsers.at(-2).phone,'+5511912345678');
+assert.equal(newUsers.at(-1).phone,undefined);
 console.log('OK: Cakto secret, approved orders, product mapping, retries, amount and refund.');
