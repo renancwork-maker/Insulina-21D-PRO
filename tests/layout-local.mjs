@@ -30,11 +30,11 @@ const server = createServer(async (req,res) => {
     if(request.action==='simple-status'){res.statusCode=401;return res.end('{}');}
     res.setHeader('Content-Type','application/json');
     if(request.action==='verify'){
-      res.statusCode=request.phone==='(11) 91234-5678'&&request.code==='123456'?200:401;
+      res.statusCode=request.email==='test@example.com'&&request.code==='123456'?200:401;
       return res.end(res.statusCode===200?'{"access_token":"mock","refresh_token":"mock"}':'{"error":"invalid_code"}');
     }
-    res.statusCode=request.action==='send'&&request.phone==='(11) 91234-5678'?200:400;
-    return res.end(res.statusCode===200?'{"ok":true}':'{"error":"invalid_phone"}');
+    res.statusCode=request.action==='send'&&request.email==='test@example.com'?200:400;
+    return res.end(res.statusCode===200?'{"ok":true}':'{"error":"invalid_email"}');
   }
   if(url.pathname==='/api/fase2-login'&&req.method==='POST'){
     let raw='';
@@ -42,7 +42,7 @@ const server = createServer(async (req,res) => {
     const request=JSON.parse(raw);
     phase2Requests.push(request);
     res.setHeader('Content-Type','application/json');
-    if(request.phone!=='(11) 91234-5678')return res.writeHead(400).end('{"error":"invalid_phone"}');
+    if(request.email!=='test@example.com')return res.writeHead(400).end('{"error":"invalid_email"}');
     if(request.action==='send')return res.end('{"ok":true}');
     if(request.code==='123456')return res.end('{"access_token":"mock-phase2"}');
     return res.writeHead(401).end('{"error":"invalid_code"}');
@@ -175,13 +175,13 @@ try {
   }
   if(!before){
     await call('Page.navigate',{url:origin+'/__layout/login?novo=1&email=test%40example.com'});
-    await waitFor('document.querySelector("#cs-direct-id")?.type==="tel" && !location.search.includes("email=")');
-    await evaluate('document.querySelector("#cs-direct-id").value="(11) 91234-5678"');
+    await waitFor('document.querySelector("#cs-direct-id")?.type==="email" && !location.search.includes("email=")');
+    await evaluate('document.querySelector("#cs-direct-id").value="test@example.com"');
     await evaluate('document.querySelector("#cs-direct-form").requestSubmit()');
     await waitFor('document.querySelector("#cs-code-row")?.hidden===false');
     await call('Page.reload');
     await waitFor('document.querySelector("#cs-code-row")?.hidden===false');
-    if(!await evaluate('document.querySelector("#cs-direct-id").value==="(11) 91234-5678" && document.querySelector("#cs-resend").disabled'))throw Error('OTP state was not restored');
+    if(!await evaluate('document.querySelector("#cs-direct-id").value==="test@example.com" && document.querySelector("#cs-resend").disabled'))throw Error('OTP state was not restored');
     await evaluate('document.querySelector("#cs-code").value="123456";document.querySelector("#cs-direct-form").requestSubmit()');
     await waitFor('location.pathname==="/"');
     if(loginRequests.join(',')!=='send,verify')throw Error('Unexpected login calls: '+loginRequests.join(','));
@@ -189,16 +189,16 @@ try {
     await waitFor('document.querySelector("#cs-direct-id")?.value===""');
     await evaluate('document.querySelector("#cs-existing-code").click()');
     await waitFor('document.querySelector("#cs-code-row")?.hidden===false && !document.querySelector("#cs-direct-id").readOnly');
-    await evaluate('document.querySelector("#cs-direct-id").value="(11) 91234-5678";document.querySelector("#cs-code").value="123456";document.querySelector("#cs-direct-form").requestSubmit()');
+    await evaluate('document.querySelector("#cs-direct-id").value="test@example.com";document.querySelector("#cs-code").value="123456";document.querySelector("#cs-direct-form").requestSubmit()');
     await waitFor('location.pathname==="/"');
     if(loginRequests.join(',')!=='send,verify,verify')throw Error('Existing code sent a new request: '+loginRequests.join(','));
 
     await call('Page.navigate',{url:origin+'/fase-2/'});
-    await waitFor('document.querySelector("#login [name=phone]")?.type==="tel"');
-    await evaluate('document.querySelector("#login [name=phone]").value="(11) 91234-5678";document.querySelector("#login").requestSubmit()');
+    await waitFor('document.querySelector("#login [name=email]")?.type==="email"');
+    await evaluate('document.querySelector("#login [name=email]").value="test@example.com";document.querySelector("#login").requestSubmit()');
     await waitFor('!!document.querySelector("#login [name=code]")');
     await call('Page.reload');
-    await waitFor('document.querySelector("#login [name=phone]")?.value==="(11) 91234-5678" && !!document.querySelector("#login [name=code]")');
+    await waitFor('document.querySelector("#login [name=email]")?.value==="test@example.com" && !!document.querySelector("#login [name=code]")');
     await evaluate('document.querySelector("#login [name=code]").value="000000";document.querySelector("#login").requestSubmit()');
     await waitFor('document.querySelector("#message")?.textContent.startsWith("Código inválido")');
     await evaluate('document.querySelector("#login [name=code]").value="123456";document.querySelector("#login").requestSubmit()');

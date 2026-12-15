@@ -123,7 +123,7 @@ async function setLegacyAccess(event){
  if(!email||!['legacy','protected'].includes(mode))return;
  const enabled=mode==='legacy';
  if(!confirm(enabled
-  ? `Ativar a versão simples no próximo acesso por WhatsApp de ${email}?`
+  ? `Ativar a versão simples no próximo acesso por e-mail de ${email}?`
   : `Ativar a versão com conta para ${email}?`))return;
  const button=el('legacy-save'),result=el('legacy-result');
  button.disabled=true;
@@ -151,7 +151,7 @@ async function linkWhatsApp(event){
  result.textContent='Vinculando celular…';
  try{
   await api('',{method:'POST',body:JSON.stringify({action:'link_whatsapp',email:el('whatsapp-email').value.trim(),phone:el('whatsapp-phone').value.trim()})});
-  result.textContent='Celular vinculado. A cliente já pode solicitar o código no aplicativo.';
+  result.textContent='Celular vinculado. O login atual usa o e-mail da compra.';
   event.target.reset();
  }catch(error){
   const messages={invalid_contact:'Confira o e-mail e o celular com DDD.',user_not_found:'Compra não localizada por esse e-mail.',admin_account_protected:'Use este formulário para contas de clientes.',access_not_active:'Acesso bloqueado.',phone_in_use:'Este celular já está vinculado a outra conta.',phone_already_linked:'Esta conta já tem um celular vinculado.'};

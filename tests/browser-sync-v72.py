@@ -27,7 +27,7 @@ with sync_playwright() as p:
             if path=='/api/purchase-direct-login':
                 b=r.request.post_data_json; action=b['action']
                 if action=='simple-status':return r.fulfill(status=401,json={'error':'access_required'})
-                assert b['phone']=='(11) 91234-5678'
+                assert b['email']=='test@example.com'
                 if action=='send':return r.fulfill(status=200,json={'ok':True})
                 if action=='verify':return r.fulfill(status=200,json={'access_token':'mock-token','refresh_token':'mock-refresh'})
             if path=='/mock-db':
@@ -49,7 +49,7 @@ with sync_playwright() as p:
         return ctx,page,errors
     def login(page):
         page.goto('http://127.0.0.1:8765/')
-        page.locator('#cs-direct-id').fill('(11) 91234-5678');page.locator('#cs-direct-submit').click()
+        page.locator('#cs-direct-id').fill('test@example.com');page.locator('#cs-direct-submit').click()
         page.locator('#cs-code').fill('123456');page.locator('#cs-direct-submit').click()
     ctx,page,errors=setup();login(page)
     page.locator('#p-profile [name=age]').fill('40');page.locator('#p-profile [name=weight]').fill('72');page.locator('#p-profile [name=height]').fill('165');page.locator('#p-profile [name=review]').select_option('no');page.locator('#p-profile [name=consent]').check()

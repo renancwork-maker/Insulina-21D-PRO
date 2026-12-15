@@ -1,5 +1,5 @@
 import {accountCookie,clearAccountCookie,accountFromCookie,simpleActor,simpleCookie,verifiedSimpleCookie} from './lib/vip-sessions.mjs';
-import {loginClients,normalizePhone,profileByPhone,sendWhatsAppCode,verifyWhatsAppCode} from './lib/whatsapp-login.mjs';
+import {loginClients,normalizeEmail,profileByEmail,sendEmailCode,verifyEmailCode} from './lib/email-login.mjs';
 
 const responseHeaders = {'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
 const json = (body,status=200) => Response.json(body,{status,headers:responseHeaders});
@@ -55,20 +55,20 @@ export default async function handler(request) {
       return json({ok:true,local_id:simpleActor(request,secret),...(mode.plan ? {private_plan:true,reset_version:mode.plan.reset_version} : {})});
     }
 
-    const phone = normalizePhone(body.phone);
-    if (!phone) return json({error:'invalid_phone'},400);
+    const email = normalizeEmail(body.email ?? body.identifier);
+    if (!email) return json({error:'invalid_email'},400);
     const token = typeof body.code === 'string' ? body.code.trim() : '';
     if (action === 'verify' && !/^\d{6,10}$/.test(token)) return json({error:'invalid_code'},401);
 
-    const profile = await profileByPhone(db,phone);
+    const profile = await profileByEmail(db,email);
     const eligible = profile && profile.active !== false && await hasPaidAccess(db,profile.id);
     if (action === 'send') {
       // A mesma resposta vale para números sem compra para evitar expor cadastros.
-      if (eligible) await sendWhatsAppCode(auth,phone);
+      if (eligible) await sendEmailCode(auth,email);
       return json({ok:true});
     }
     if (!eligible) return json({error:'invalid_code'},401);
-    const session = await verifyWhatsAppCode(auth,db,profile.id,phone,token);
+    const session = await verifyEmailCode(auth,db,profile.id,email,token);
     if (!session) return json({error:'invalid_code'},401);
 
     const mode = await accessMode(db,profile.id);
@@ -85,7 +85,7 @@ export default async function handler(request) {
     headers.append('Set-Cookie',clearAccountCookie('proof'));
     return Response.json({ok:true,access_token:session.access_token,refresh_token:session.refresh_token},{headers});
   } catch (error) {
-    console.error('[whatsapp-login]',String(error?.code || 'server_error').slice(0,80));
+    console.error('[email-login]',String(error?.code || 'server_error').slice(0,80));
     return json({error:'service_unavailable'},503);
   }
 }

@@ -2,6 +2,7 @@
   if (/^\/(admin|ativar|recuperar-senha)(\/|$)/.test(location.pathname)) return;
   const params=new URLSearchParams(location.search);
   const fresh=params.has('novo');
+  const prefilledEmail=(params.get('email')||'').trim().toLowerCase();
   if(params.has('email')||fresh){
     params.delete('email');params.delete('novo');
     const query=params.size?'?'+params:'';
@@ -21,6 +22,8 @@
     #cs-direct-card button.cs-secondary{background:none;color:#196747;border:1px solid #b7c9bf}
     #cs-direct-card button:disabled{opacity:.55;cursor:wait}
     #cs-code-row{margin-top:16px}
+    #cs-spam-tip{margin-bottom:16px;padding:14px;border-radius:12px;background:#fff1cd;color:#4d3408}
+    #cs-spam-tip strong{display:block;font-size:1.15rem;margin-bottom:4px}
     #cs-direct-msg{margin-top:13px;font-size:14px;line-height:1.5;min-height:1.3em}
     #cs-direct-msg.error{color:#a92323}
     #cs-direct-card .cs-eyebrow{letter-spacing:.11em;color:#307753;font-size:11px;font-weight:800;text-transform:uppercase;margin-bottom:12px}
@@ -31,22 +34,23 @@
   const cover=document.createElement('div');cover.id='cs-direct-cover';cover.setAttribute('role','main');
   cover.innerHTML=`<section id="cs-direct-card" aria-label="Acesso de compradores">
     <div class="cs-eyebrow">Segredo da Insulina • 21 dias</div>
-    <h1>Entre com seu WhatsApp</h1>
-    <p>Informe o celular cadastrado na sua compra para receber o código de acesso pelo WhatsApp.</p>
+    <h1>Entre com seu e-mail</h1>
+    <p>Informe o e-mail usado na compra para receber seu código de acesso.</p>
     <form id="cs-direct-form" novalidate>
-      <label for="cs-direct-id">Celular com DDD</label>
-      <input id="cs-direct-id" type="tel" autocomplete="tel" required placeholder="(11) 91234-5678" maxlength="32">
+      <label for="cs-direct-id">E-mail da compra</label>
+      <input id="cs-direct-id" type="email" autocomplete="email" required placeholder="seuemail@exemplo.com" maxlength="254">
       <div id="cs-code-row" hidden>
-        <label for="cs-code">Código recebido no WhatsApp</label>
-        <input id="cs-code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Código de acesso">
+        <aside id="cs-spam-tip"><strong>Confira a caixa de SPAM</strong> Se o código não aparecer na caixa de entrada, procure em Spam ou Lixo Eletrônico.</aside>
+        <label for="cs-code">Código recebido por e-mail</label>
+        <input id="cs-code" aria-describedby="cs-spam-tip" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Código de acesso">
       </div>
-      <button id="cs-direct-submit" type="submit">Enviar código pelo WhatsApp</button>
+      <button id="cs-direct-submit" type="submit">Enviar código por e-mail</button>
       <button id="cs-resend" class="cs-secondary" type="button" hidden>Reenviar código</button>
-      <button id="cs-change" class="cs-secondary" type="button" hidden>Alterar celular</button>
+      <button id="cs-change" class="cs-secondary" type="button" hidden>Alterar e-mail</button>
     </form>
     <button id="cs-existing-code" class="cs-secondary" type="button">Já tenho um código</button>
     <p id="cs-direct-msg" role="status" aria-live="polite"></p>
-    <p class="cs-help">Mudou de número ou o código não chegou? <a href="mailto:suporte@digitalco.site">Fale com o suporte</a>.</p>
+    <p class="cs-help">O código não chegou? <a href="mailto:suporte@digitalco.site">Fale com o suporte</a>.</p>
     <p class="cs-help"><a href="/empresa/">Identificação da empresa</a></p>
   </section>`;
   document.body.append(cover);
@@ -54,24 +58,25 @@
   const el=id=>document.getElementById(id);
   const form=el('cs-direct-form'),field=el('cs-direct-id'),code=el('cs-code'),codeRow=el('cs-code-row');
   const submit=el('cs-direct-submit'),resend=el('cs-resend'),change=el('cs-change'),existing=el('cs-existing-code'),msg=el('cs-direct-msg');
-  const pendingKey='clube-pending-whatsapp';
+  const pendingKey='clube-pending-email';
   const resendDelay=60_000,pendingMaxAge=60*60_000;
   const resendAfter=new Map();
-  const phoneKey=value=>value.replace(/\D/g,'').replace(/^55(?=\d{11}$)/,'');
-  const validPhone=value=>/^\+?[0-9(). -]+$/.test(value)&&/^\d{8,15}$/.test(value.replace(/\D/g,''));
+  const emailKey=value=>value.trim().toLowerCase();
+  const validEmail=value=>value.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+  if(validEmail(prefilledEmail))field.value=prefilledEmail;
   let busy=false,sent=false,simpleChecked=false,checkedToken=null,syncSeq=0,resendTimer;
   function showMessage(value,error=false){msg.textContent=value;msg.classList.toggle('error',error);}
   function clearPending(){try{localStorage.removeItem(pendingKey)}catch{}}
   function updateResend(){
     clearTimeout(resendTimer);
-    const seconds=Math.ceil(((resendAfter.get(phoneKey(field.value))||0)-Date.now())/1000);
+    const seconds=Math.ceil(((resendAfter.get(emailKey(field.value))||0)-Date.now())/1000);
     resend.disabled=busy||seconds>0;
     resend.textContent=seconds>0?`Reenviar código em ${seconds} s`:'Reenviar código';
     if(sent&&seconds>0)resendTimer=setTimeout(updateResend,1000);
   }
-  function codeStep(phone,{focus=true,lock=true}={}){
+  function codeStep(email,{focus=true,lock=true}={}){
     sent=true;
-    field.value=phone;field.readOnly=lock;
+    field.value=email;field.readOnly=lock;
     code.value='';codeRow.hidden=resend.hidden=change.hidden=false;existing.hidden=true;
     submit.textContent='Confirmar código';
     if(focus)(lock?code:field).focus();
@@ -83,34 +88,35 @@
     try{pending=JSON.parse(localStorage.getItem(pendingKey))}catch{return;}
     if(!pending)return;
     const age=Date.now()-pending.requestedAt;
-    if(typeof pending.phone!=='string'||!validPhone(pending.phone)||!Number.isFinite(age)||age<0||age>=pendingMaxAge){clearPending();return;}
-    resendAfter.set(phoneKey(pending.phone),pending.requestedAt+resendDelay);
-    codeStep(pending.phone,{focus:false});
-    showMessage('Abra o WhatsApp, copie o código mais recente e volte para confirmar.');
+    if(typeof pending.email!=='string'||!validEmail(pending.email)||!Number.isFinite(age)||age<0||age>=pendingMaxAge){clearPending();return;}
+    if(validEmail(prefilledEmail)&&prefilledEmail!==pending.email)return;
+    resendAfter.set(emailKey(pending.email),pending.requestedAt+resendDelay);
+    codeStep(pending.email,{focus:false});
+    showMessage('Abra seu e-mail, copie o código mais recente e volte para confirmar.');
   }
   async function request(payload){
     return fetch('/api/purchase-direct-login',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
   }
   async function process(action){
     if(busy)return;
-    const phone=field.value.trim(),key=phoneKey(phone);
-    if(!validPhone(phone)){showMessage('Informe seu celular com DDD. Para números internacionais, inclua o código do país com +.',true);field.focus();return;}
-    if(action==='verify'&&!/^\d{6,10}$/.test(code.value.trim())){showMessage('Digite o código recebido no WhatsApp.',true);code.focus();return;}
-    if(action==='send'&&Date.now()<(resendAfter.get(key)||0)){showMessage('Aguarde antes de solicitar outro código.',true);return;}
+    const email=emailKey(field.value);
+    if(!validEmail(email)){showMessage('Informe o e-mail usado na compra.',true);field.focus();return;}
+    if(action==='verify'&&!/^\d{6,10}$/.test(code.value.trim())){showMessage('Digite o código recebido por e-mail.',true);code.focus();return;}
+    if(action==='send'&&Date.now()<(resendAfter.get(email)||0)){showMessage('Aguarde antes de solicitar outro código.',true);return;}
     busy=true;submit.disabled=resend.disabled=existing.disabled=change.disabled=true;
     form.setAttribute('aria-busy','true');submit.textContent=action==='verify'?'Confirmando código…':'Solicitando código…';showMessage('');
     try{
-      const res=await request({phone,action,code:action==='verify'?code.value.trim():undefined});
+      const res=await request({email,action,code:action==='verify'?code.value.trim():undefined});
       const body=await res.json();
       if(!res.ok){
-        const messages={invalid_phone:'Confira o celular e o DDD. Para números internacionais, inclua o código do país com +.',invalid_code:'Use o código mais recente do WhatsApp. Se ele venceu, toque em Reenviar código.'};
+        const messages={invalid_email:'Confira o e-mail da compra.',invalid_code:'Use o código mais recente do e-mail. Se ele venceu, toque em Reenviar código.'};
         showMessage(messages[body.error]||'Não foi possível continuar. Tente novamente ou fale com o suporte.',true);return;
       }
       if(action==='send'){
-        const requestedAt=Date.now();resendAfter.set(key,requestedAt+resendDelay);
-        try{localStorage.setItem(pendingKey,JSON.stringify({phone,requestedAt}));}catch{}
-        codeStep(phone);
-        showMessage('Se o celular estiver cadastrado, o código chegará pelo WhatsApp. Copie o código e volte para confirmar.');
+        const requestedAt=Date.now();resendAfter.set(email,requestedAt+resendDelay);
+        try{localStorage.setItem(pendingKey,JSON.stringify({email,requestedAt}));}catch{}
+        codeStep(email);
+        showMessage('Se o e-mail estiver vinculado à compra, o código chegará em alguns instantes. Copie o código e volte para confirmar.');
         return;
       }
       if(body.simple===true){clearPending();location.assign('/acesso-simples.html'+location.search);return;}
@@ -122,7 +128,7 @@
     }catch{showMessage('Não foi possível concluir o acesso. Tente novamente.',true);}
     finally{
       form.removeAttribute('aria-busy');busy=false;submit.disabled=existing.disabled=change.disabled=false;
-      updateResend();submit.textContent=sent?'Confirmar código':'Enviar código pelo WhatsApp';
+      updateResend();submit.textContent=sent?'Confirmar código':'Enviar código por e-mail';
     }
   }
   form.addEventListener('submit',event=>{event.preventDefault();process(sent?'verify':'send');});
@@ -130,14 +136,14 @@
   change.addEventListener('click',()=>{
     clearPending();sent=false;field.readOnly=false;code.value='';
     codeRow.hidden=resend.hidden=change.hidden=true;existing.hidden=false;
-    submit.textContent='Enviar código pelo WhatsApp';showMessage('');field.focus();updateResend();
+    submit.textContent='Enviar código por e-mail';showMessage('');field.focus();updateResend();
   });
   field.addEventListener('input',updateResend);
   existing.addEventListener('click',()=>{
-    const phone=field.value.trim();codeStep(phone,{lock:validPhone(phone)});
-    showMessage('Informe o celular e o código mais recente do WhatsApp.');
+    const email=emailKey(field.value);codeStep(email,{lock:validEmail(email)});
+    showMessage('Informe o e-mail da compra e o código mais recente.');
   });
-  try{localStorage.removeItem('clube-pending-login-v1');}catch{}
+  try{localStorage.removeItem('clube-pending-whatsapp');}catch{}
   restorePending();
 
   async function sync(){

@@ -1,5 +1,5 @@
 import {materials} from './lib/vip-materials.mjs';
-// E-mails transacionais com instruções de acesso por WhatsApp.
+// E-mails transacionais com instruções de acesso por e-mail.
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const C={deep:'#16382a',green:'#196747',cream:'#fbf8f1',page:'#e9e5d7',gold:'#a17b22',goldSoft:'#f3d38b',line:'#d9c293',ink:'#173b31',muted:'#53645b'};
 const SANS="Poppins,'Segoe UI',Arial,sans-serif",SERIF="Georgia,'Times New Roman',serif";
@@ -12,12 +12,12 @@ export function buildAccessInstructionsEmail({email,name='',appUrl,reason='manua
  const first=String(name||'').trim().split(/\s+/)[0]||'cliente';
  const intro=reason==='corrected'?'Seu acesso foi corrigido.':reason==='purchase'?'Pagamento aprovado! Seu acesso está liberado.':reason==='reminder'?'Sua rotina de 21 dias já está disponível.':'Seu acesso está liberado.';
  const subject=reason==='corrected'?'Seu acesso ao Segredo da Insulina foi corrigido':reason==='purchase'?'Compra confirmada — como acessar Segredo da Insulina':reason==='reminder'?'Seu acesso ao Segredo da Insulina está disponível':'Instruções de acesso — Segredo da Insulina';
- const steps=[['📲','Informe seu celular'],['💬','Confira o WhatsApp'],['✅','Confirme o código']];
- const instructions='No aplicativo, digite o celular com DDD cadastrado na sua compra. Abra o WhatsApp, copie o código recebido e volte ao app para confirmar.';
- const missingCode='Se o código não chegar ou se você mudou de número, fale com o suporte.';
+ const steps=[['📲','Informe seu e-mail'],['✉️','Confira seu e-mail'],['✅','Confirme o código']];
+ const instructions='No aplicativo, informe o e-mail usado na compra. Abra seu e-mail, copie o código recebido e volte ao app para confirmar.';
+ const missingCode='Se o código não aparecer na caixa de entrada, confira também Spam ou Lixo Eletrônico.';
  const vip=tier==='premium';
  const library=app+'?privado=1&vip=materials';
- const vipText=vip?'\n\nPlano VIP: entre pelo WhatsApp para abrir seus PDFs exclusivos.\n'+materials.map(m=>m.title+': '+library+'&material='+m.id).join('\n'):'';
+ const vipText=vip?'\n\nPlano VIP: entre com o e-mail da compra para abrir seus PDFs exclusivos.\n'+materials.map(m=>m.title+': '+library+'&material='+m.id).join('\n'):'';
  const vipHtml=vip?`<tr><td style="padding:0 28px 22px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff;border:1px solid ${C.line};border-radius:14px"><tr><td style="padding:16px 18px"><p style="margin:0 0 4px;font-size:11px;letter-spacing:.11em;font-weight:bold;color:${C.gold};text-transform:uppercase">Plano VIP</p><h2 style="margin:0 0 8px;font:bold 18px ${SERIF};color:${C.deep}">📚 Seus PDFs exclusivos</h2><ul style="margin:0 0 12px;padding-left:20px;line-height:1.8;font-size:14px">${materials.map(m=>'<li><a style="color:'+C.green+'" href="'+esc(library+'&material='+m.id)+'">'+esc(m.title)+'</a></li>').join('')}</ul><a href="${esc(library)}" style="display:inline-block;background:${C.deep};color:#fff;text-decoration:none;font-weight:bold;font-size:14px;padding:11px 16px;border-radius:10px">Abrir biblioteca VIP</a></td></tr></table></td></tr>`:'';
  const stepCells=steps.map(([icon,label],i)=>`<td width="33%" align="center" valign="top" style="padding:0 4px"><div style="width:50px;height:50px;line-height:50px;margin:0 auto 8px;background:#fff;border:1px solid ${C.line};border-radius:25px;font-size:22px">${icon}</div><p style="margin:0;font-size:13px;font-weight:bold;color:${C.deep}">${i+1}. ${esc(label)}</p></td>`).join('');
  const text=`Olá, ${first}!\n\n${intro}\n\nEntrar no aplicativo:\n${loginLink}\n\n${instructions}\n${missingCode}${vipText}\n\nDúvidas? ${SUPPORT}\nEquipe Clube do Segredo`;

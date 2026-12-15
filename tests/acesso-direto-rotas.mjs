@@ -19,7 +19,7 @@ for(const fn of [buildEmail,buildNoLoginReminderEmail]){const mail=fn({name:'Tes
 const purchase=buildEmail({name:'Teste',email:'teste+vip@example.com',appUrl:'https://exemplo.invalid/',tier:'premium'});
 assert.doesNotMatch(purchase.html,/[?&]email=|teste\+vip@example\.com/);
 assert.match(purchase.text,/código recebido/);
-assert.match(purchase.html,/Confira o WhatsApp/);
+assert.match(purchase.html,/Confira seu e-mail/);
 assert.match(purchase.html,/Abrir biblioteca VIP/);
 const otpTemplate=read('supabase/templates/magic-link.html');
 assert.equal(otpTemplate.match(/{{ \.Token }}/g)?.length,1);

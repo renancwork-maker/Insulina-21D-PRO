@@ -1,47 +1,48 @@
-(()=>{'use strict';const root=document.getElementById('fase2'),M=window.Fase2Model,BASE='https://app.digitalco.site/',F2='https://digitalco.site/fase-2',SUP='mailto:suporte@digitalco.site';let token=sessionStorage.getItem('fase2-access')||'',data=null,selected=null,phone='',busy=false,resendAt=0;
+(()=>{'use strict';const root=document.getElementById('fase2'),M=window.Fase2Model,BASE='https://app.digitalco.site/',F2='https://digitalco.site/fase-2',SUP='mailto:suporte@digitalco.site';let token=sessionStorage.getItem('fase2-access')||'',data=null,selected=null,email='',busy=false,resendAt=0;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const fmt=n=>Number(n).toLocaleString('pt-BR',{maximumFractionDigits:1});const el=id=>document.getElementById(id);const msg=s=>{if(el('message'))el('message').textContent=s;};
 async function request(url,body,auth=false){const r=await fetch(url,{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json',...(auth?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)}),j=await r.json();if(!r.ok)throw Object.assign(Error(j.error||'request_failed'),{status:r.status});return j;}
 const api=(action,body={})=>request('/api/fase2',{action,...body},true);
 function render(s){root.innerHTML=s;}
-const pendingKey='fase2-whatsapp-pending';
+const pendingKey='fase2-email-pending';
+const validEmail=value=>value.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+try{localStorage.removeItem('fase2-whatsapp-pending');}catch{}
 function clearLogin(){try{localStorage.removeItem(pendingKey);}catch{}}
 function login(step=false,lock=false){
- render(`<section class="hero"><span class="eyebrow">MAIS 21 DIAS</span><h1>Bem-vinda à Fase 2</h1><p>Entre pelo WhatsApp com o celular cadastrado na sua conta do Clube do Segredo.</p></section><section class="card"><form id="login" novalidate>
-  <label>Celular com DDD<input type="tel" name="phone" required autocomplete="tel" placeholder="(11) 91234-5678" maxlength="32" value="${esc(phone)}" ${lock?'readonly':''}></label>
-  ${step?'<label>Código recebido no WhatsApp<input name="code" autocomplete="one-time-code" inputmode="numeric" maxlength="10" required></label>':''}
-  <button class="wide" type="submit">${step?'Confirmar e entrar':'Enviar código pelo WhatsApp'}</button><p id="message" role="status" aria-live="polite"></p></form>
-  ${step?'<button type="button" class="secondary wide" id="resend">Reenviar código</button><button type="button" class="secondary wide" id="change">Alterar celular</button>':'<button type="button" class="secondary wide" id="existing-code">Já tenho um código</button>'}
+ render(`<section class="hero"><span class="eyebrow">MAIS 21 DIAS</span><h1>Bem-vinda à Fase 2</h1><p>Entre com o mesmo e-mail usado na compra e na sua conta do Clube do Segredo.</p></section><section class="card"><form id="login" novalidate>
+  <label>E-mail da compra<input type="email" name="email" required autocomplete="email" placeholder="seuemail@exemplo.com" maxlength="254" value="${esc(email)}" ${lock?'readonly':''}></label>
+  ${step?'<aside class="otp-spam-notice" id="fase-spam-tip"><strong>Confira a caixa de SPAM</strong><span>Se o código não aparecer na caixa de entrada, procure em Spam ou Lixo Eletrônico.</span></aside><label>Código recebido por e-mail<input name="code" aria-describedby="fase-spam-tip" autocomplete="one-time-code" inputmode="numeric" maxlength="10" required></label>':''}
+  <button class="wide" type="submit">${step?'Confirmar e entrar':'Enviar código por e-mail'}</button><p id="message" role="status" aria-live="polite"></p></form>
+  ${step?'<button type="button" class="secondary wide" id="resend">Reenviar código</button><button type="button" class="secondary wide" id="change">Alterar e-mail</button>':'<button type="button" class="secondary wide" id="existing-code">Já tenho um código</button>'}
   <p><a href="${SUP}">Falar com suporte</a> · <a href="${BASE}">Voltar para a Fase 1</a></p></section>`);
  const form=el('login'),submit=form.querySelector('[type=submit]'),resend=el('resend');
- const phoneInput=form.elements.phone;
+ const emailInput=form.elements.email;
  if(step){
-  msg('Abra o WhatsApp, copie o código mais recente e volte para confirmar.');
-  el('change').onclick=()=>{if(busy)return;clearLogin();login();el('login').elements.phone.focus();};
+  msg('Abra seu e-mail, copie o código mais recente e volte para confirmar.');
+  el('change').onclick=()=>{if(busy)return;clearLogin();login();el('login').elements.email.focus();};
   resend.onclick=()=>submitCode('send');
- }else el('existing-code').onclick=()=>{if(busy)return;phone=phoneInput.value.trim();login(true);const fields=el('login').elements;(phone?fields.code:fields.phone).focus();};
+ }else el('existing-code').onclick=()=>{if(busy)return;email=emailInput.value.trim().toLowerCase();login(true);const fields=el('login').elements;(validEmail(email)?fields.code:fields.email).focus();};
  form.onsubmit=event=>{event.preventDefault();submitCode(step?'verify':'send');};
  async function submitCode(action){
   if(busy)return;
-  const nextPhone=phoneInput.value.trim(),code=form.elements.code?.value.trim();
-  const digits=nextPhone.replace(/\D/g,'');
-  if(!/^\+?[0-9(). -]+$/.test(nextPhone)||!/^\d{8,15}$/.test(digits)){msg('Informe um celular válido, com DDD.');phoneInput.focus();return;}
-  if(action==='verify'&&!/^\d{6,10}$/.test(code||'')){msg('Digite o código do WhatsApp.');form.elements.code.focus();return;}
-  if(action==='send'&&digits===phone.replace(/\D/g,'')&&Date.now()<resendAt){msg('Aguarde um minuto antes de solicitar outro código.');return;}
+  const nextEmail=emailInput.value.trim().toLowerCase(),code=form.elements.code?.value.trim();
+  if(!validEmail(nextEmail)){msg('Informe o e-mail usado na compra.');emailInput.focus();return;}
+  if(action==='verify'&&!/^\d{6,10}$/.test(code||'')){msg('Digite o código recebido por e-mail.');form.elements.code.focus();return;}
+  if(action==='send'&&nextEmail===email&&Date.now()<resendAt){msg('Aguarde um minuto antes de solicitar outro código.');return;}
   const label=submit.textContent;busy=true;submit.disabled=true;if(resend)resend.disabled=true;
   submit.textContent=action==='verify'?'Confirmando…':'Solicitando código…';msg('');
   try{
-   const response=await request('/api/fase2-login',{action,phone:nextPhone,code:action==='verify'?code:undefined});
-   phone=nextPhone;
+   const response=await request('/api/fase2-login',{action,email:nextEmail,code:action==='verify'?code:undefined});
+   email=nextEmail;
    if(action==='verify'){
     token=response.access_token;sessionStorage.setItem('fase2-access',token);clearLogin();await refresh();
    }else{
     const requestedAt=Date.now();resendAt=requestedAt+60_000;
-    try{localStorage.setItem(pendingKey,JSON.stringify({phone,requestedAt}));}catch{}
+    try{localStorage.setItem(pendingKey,JSON.stringify({email,requestedAt}));}catch{}
     login(true,true);el('login').elements.code.focus();
-    msg('Se o celular estiver cadastrado, o código chegará pelo WhatsApp.');
+    msg('Se o e-mail estiver vinculado à conta, o código chegará em alguns instantes.');
    }
   }catch(err){
-   msg(err.message==='invalid_phone'?'Confira o celular e o DDD. Para números internacionais, use o código do país com +.':err.message==='invalid_code'?'Código inválido ou expirado. Confira a última mensagem ou solicite outro.':'Não foi possível continuar. Tente novamente.');
+   msg(err.message==='invalid_email'?'Confira o e-mail da compra.':err.message==='invalid_code'?'Código inválido ou expirado. Confira a última mensagem ou solicite outro.':'Não foi possível continuar. Tente novamente.');
   }finally{busy=false;submit.disabled=false;if(resend)resend.disabled=false;submit.textContent=label;}
  }
 }
@@ -49,10 +50,10 @@ function restoreLogin(){
  let pending;
  try{pending=JSON.parse(localStorage.getItem(pendingKey));}catch{}
  const age=Date.now()-pending?.requestedAt;
- if(typeof pending?.phone==='string'&&age>=0&&age<60*60_000){phone=pending.phone;resendAt=pending.requestedAt+60_000;login(true,true);return;}
+ if(typeof pending?.email==='string'&&validEmail(pending.email)&&age>=0&&age<60*60_000){email=pending.email;resendAt=pending.requestedAt+60_000;login(true,true);return;}
  clearLogin();login();
 }
-function logout(){token='';phone='';resendAt=0;sessionStorage.removeItem('fase2-access');clearLogin();data=null;selected=null;login();}
+function logout(){token='';email='';resendAt=0;sessionStorage.removeItem('fase2-access');clearLogin();data=null;selected=null;login();}
 async function refresh(){try{data=await api('status');if(!data.access)return offer();if(!data.journey)return onboard();dashboard();}catch(e){if(e.status===401){logout();return;}render('<section class="card"><h1>Não foi possível consultar seu acesso</h1><p>Verifique a conexão e tente novamente.</p><button id="retry">Tentar novamente</button><p><a href="mailto:suporte@digitalco.site">Falar com suporte</a></p></section>');el('retry').onclick=refresh;}}
 function offer(){render(`<section class="hero"><span class="eyebrow">CONTINUE SUA JORNADA</span><h1>Mais 21 dias de novos hábitos</h1><p>Parabéns por chegar até aqui! Estamos muito felizes por ter escolhido nosso programa.</p><h2>R$ 9,90</h2><p>Pagamento único • Dias 22 a 42</p>${data.checkout?`<a class="button wide" href="${esc(data.checkout)}">Quero continuar para a Fase 2</a>`:'<p>Oferta ainda indisponível. Se já pagou, fale com o suporte.</p>'}</section><section class="card"><h2>Já pagou?</h2><p>Use o mesmo e-mail da compra e da conta original. Se houver divergência, fale com a equipe.</p><button id="retry">Atualizar pagamento</button><a class="button secondary" href="${SUP}">Suporte</a><button class="secondary" id="logout">Sair</button>${data.vip?'':`<p><a href="${BASE}?privado=1&vip=1">Conheça o acompanhamento VIP (R$ 67,00, adquirido separadamente)</a></p>`}</section>`);el('retry').onclick=refresh;el('logout').onclick=logout;}
 function onboard(){const p=data.profile||{};render(`<section class="hero"><span class="eyebrow">PARABÉNS!</span><h1>Você chegou à Fase 2!</h1><p>Estamos muito felizes em fazer parte da sua jornada. Cada passo é uma conquista. Vamos atualizar seus dados para organizar a próxima fase.</p></section><section class="card"><h2>Como foram seus 21 dias?</h2><p>As respostas não impedem o acesso.</p><form id="onboard">${[['diet_pct','Alimentação'],['water_pct','Hidratação'],['exercise_pct','Atividade física']].map(([k,n])=>`<label>${n}: <output id="${k}-out">50%</output><input name="${k}" type="range" min="0" max="100" step="5" value="50"></label>`).join('')}<p class="metric">Média de adesão: <strong id="average">50%</strong></p><h2>Atualize seus dados</h2><p>Precisamos do peso e altura atuais, idade e atividade para estimar suas necessidades da próxima etapa.</p><div class="grid"><label>Peso atual (kg)<input name="weight_kg" type="number" min="30" max="350" step="0.1" required></label><label>Peso no início da Fase 1 (kg, opcional)<input name="initial_weight" type="number" min="30" max="350" step="0.1" value="${esc(p.weight_kg||'')}" ${p.weight_kg?'readonly':''}></label><label>Altura atual (cm)<input name="height_cm" type="number" min="120" max="230" step="0.1" required value="${esc(p.height_cm||'')}"></label><label>Idade<input name="age" type="number" min="18" max="110" step="1" required value="${esc(p.age||'')}"></label><label>Sexo para cálculo<select name="sex"><option value="unspecified">Prefiro não informar</option><option value="female">Feminino</option><option value="male">Masculino</option></select></label></div><label>Atividade atual<select name="activity"><option value="low">Pouco ativa</option><option value="light">Levemente ativa</option><option value="moderate">Moderadamente ativa</option></select></label><label>Você tem condição que exige avaliação profissional (gestação, amamentação, diabetes/medicamentos que reduzem glicemia, doença renal/cardíaca, restrição de líquidos, transtorno alimentar ou outra condição)?<select name="review" required><option value="">Selecione</option><option value="yes">Sim ou não tenho certeza</option><option value="no">Não</option></select></label><label><input type="checkbox" name="consent" required> Autorizo guardar estes dados de saúde de forma privada para acompanhar minha jornada. Posso solicitar a exclusão.</label><p class="note">Todos os compradores recebem a Fase 2. Metas e porções dependem de avaliação de segurança. Chás são opcionais e não substituem tratamento.</p><button class="wide" type="submit">Começar meu Dia 22</button><p id="message" role="alert"></p></form><button class="secondary" id="logout">Sair</button></section>`);const f=el('onboard');f.activity.value=p.activity||'low';f.oninput=()=>{for(const k of ['diet_pct','water_pct','exercise_pct'])el(k+'-out').textContent=f[k].value+'%';el('average').textContent=M.avg(Object.fromEntries(['diet_pct','water_pct','exercise_pct'].map(k=>[k,+f[k].value])))+'%';};f.onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;try{const b=Object.fromEntries(new FormData(f));for(const k of ['weight_kg','height_cm','age','diet_pct','water_pct','exercise_pct'])b[k]=Number(b[k]);b.initial_weight=b.initial_weight?Number(b.initial_weight):null;b.needs_review=b.review!=='no'||p.needs_review===true;b.consent=b.consent==='on';await api('start',b);await refresh();}catch{msg('Não foi possível salvar. Confira os dados e tente novamente.');}finally{busy=false;}};el('logout').onclick=logout;}
